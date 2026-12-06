@@ -232,16 +232,20 @@ function pickThreeFromPools(rng: GameRng, p1: readonly string[], p2: readonly st
  * DARV 的遗物套装：每组按幕过滤，各抽 1 个进池，洗牌后取前两个 + 尘埃古书。
  * ActIndex 1 = 第二幕，2 = 第三幕（与 C# 侧 AncientGenerationContext.ActIndex 一致）。
  */
-const DARV_SETS: { actIndex: number | null; relics: string[] }[] = [
-  { actIndex: null, relics: ['ASTROLABE'] },
-  { actIndex: null, relics: ['BLACK_STAR'] },
-  { actIndex: null, relics: ['CALLING_BELL'] },
-  { actIndex: null, relics: ['EMPTY_CAGE'] },
-  { actIndex: null, relics: ['PANDORAS_BOX'] },
-  { actIndex: null, relics: ['RUNIC_PYRAMID'] },
-  { actIndex: null, relics: ['SNECKO_EYE'] },
-  { actIndex: 1, relics: ['ECTOPLASM', 'SOZU'] },
-  { actIndex: 2, relics: ['PHILOSOPHERS_STONE', 'VELVET_CHOKER'] },
+const DARV_SETS: { minAct: number; maxAct: number; relic: string }[] = [
+  // Darv 静态构造里是 11 个独立 ValidRelicSet，每个只装一个遗物。
+  // minAct/maxAct 以 actIndex 计（1 = 第二幕，2 = 第三幕），对应 C# 的 CurrentActIndex 判断。
+  { minAct: 0, maxAct: 99, relic: 'ASTROLABE' },
+  { minAct: 0, maxAct: 99, relic: 'BLACK_STAR' },
+  { minAct: 0, maxAct: 99, relic: 'CALLING_BELL' },
+  { minAct: 0, maxAct: 99, relic: 'EMPTY_CAGE' },
+  { minAct: 0, maxAct: 99, relic: 'PANDORAS_BOX' },
+  { minAct: 0, maxAct: 99, relic: 'RUNIC_PYRAMID' },
+  { minAct: 0, maxAct: 99, relic: 'SNECKO_EYE' },
+  { minAct: 1, maxAct: 1, relic: 'ECTOPLASM' },
+  { minAct: 1, maxAct: 1, relic: 'SOZU' },
+  { minAct: 1, maxAct: 99, relic: 'PHILOSOPHERS_STONE' },
+  { minAct: 1, maxAct: 99, relic: 'VELVET_CHOKER' },
 ];
 
 /** 生成某位先古之民的三个选项。未知先古之民返回空数组。 */
@@ -250,9 +254,10 @@ export function generateAncientOptions(ancientId: string, rng: GameRng, actIndex
     case 'DARV': {
       const pool: string[] = [];
       for (const set of DARV_SETS) {
-        if (set.actIndex !== null && set.actIndex !== actIndex) continue;
-        // 单元素组同样消耗一次 NextInt(1)，不能跳过
-        pool.push(set.relics[rng.nextInt(set.relics.length)] as string);
+        if (actIndex < set.minAct || actIndex > set.maxAct) continue;
+        // 每组只有一个遗物，但 NextInt(1) 照样消耗一次采样，不能跳过
+        rng.nextInt(1);
+        pool.push(set.relic);
       }
       rng.shuffle(pool);
       if (rng.nextBool()) {
