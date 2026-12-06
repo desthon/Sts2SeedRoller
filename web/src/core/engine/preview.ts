@@ -228,12 +228,6 @@ function pickThreeFromPools(rng: GameRng, p1: readonly string[], p2: readonly st
   return [p1[rng.nextInt(p1.length)] as string, p2[rng.nextInt(p2.length)] as string, p3[rng.nextInt(p3.length)] as string];
 }
 
-function shufflePickFirst(rng: GameRng, pool: readonly string[]): string {
-  const list = [...pool];
-  rng.shuffle(list);
-  return list[0] as string;
-}
-
 /**
  * DARV 的遗物套装：每组按幕过滤，各抽 1 个进池，洗牌后取前两个 + 尘埃古书。
  * ActIndex 1 = 第二幕，2 = 第三幕（与 C# 侧 AncientGenerationContext.ActIndex 一致）。
@@ -284,11 +278,8 @@ export function generateAncientOptions(ancientId: string, rng: GameRng, actIndex
     case 'TEZCATARA':
       return pickThreeFromPools(rng, TEZCATARA_POOL1, TEZCATARA_POOL2, TEZCATARA_POOL3);
     case 'VAKUU':
-      return [
-        shufflePickFirst(rng, VAKUU_POOL1),
-        shufflePickFirst(rng, VAKUU_POOL2),
-        shufflePickFirst(rng, VAKUU_POOL3),
-      ];
+      // AncientEventModel.GetOptionsFromThreePools：三个池各 NextItem 一次，不洗牌
+      return pickThreeFromPools(rng, VAKUU_POOL1, VAKUU_POOL2, VAKUU_POOL3);
     case 'NONUPEIPE': {
       const pool = [...NONUPEIPE_BASE, 'BEAUTIFUL_BRACELET'];
       rng.shuffle(pool);
