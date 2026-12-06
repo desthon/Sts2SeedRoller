@@ -1,0 +1,137 @@
+/**
+ * 算法层的数据视图。
+ *
+ * 直接读 extract-root/data/<version>/sts2/acts.json（构建时复制到 public/data），
+ * 与 C# 侧 Sts2WorldData 的 Sts2ActBlueprint 划分规则保持一致：
+ *   weak    = roomType === 'Monster' && isWeak
+ *   regular = roomType === 'Monster' && !isWeak
+ *   elite   = roomType === 'Elite'
+ *   boss    = roomType === 'Boss'
+ */
+
+export type RelicRarity = 'Common' | 'Uncommon' | 'Rare' | 'Shop' | 'Ancient' | 'Event' | 'Starter' | 'None';
+
+export interface EncounterMeta {
+  roomType: string;
+  isWeak: boolean;
+  tags: string[];
+}
+
+export interface Encounter {
+  id: string;
+  roomType: string;
+  isWeak: boolean;
+  tags: string[];
+}
+
+export interface ActBlueprint {
+  name: string;
+  number: number;
+  baseRooms: number;
+  weakRooms: number;
+  events: string[];
+  ancientIds: string[];
+  weak: Encounter[];
+  regular: Encounter[];
+  elite: Encounter[];
+  boss: Encounter[];
+}
+
+export interface RelicPools {
+  sharedSequence: string[];
+  characters: Record<string, string[]>;
+  rarities: Record<string, string>;
+}
+
+export interface World {
+  version: string;
+  acts: ActBlueprint[];
+  sharedEvents: string[];
+  sharedAncients: string[];
+  relicPools: RelicPools;
+  encounterById: Record<string, EncounterMeta>;
+}
+
+interface RawActsFile {
+  acts: {
+    name: string;
+    number: number;
+    baseRooms: number;
+    weakRooms: number;
+    events: string[];
+    encounters: string[];
+    ancients: string[];
+  }[];
+  encounters: Record<string, EncounterMeta>;
+  sharedEvents: string[];
+  sharedAncients: string[];
+  relicPools: RelicPools;
+}
+
+const cache = new Map<string, Promise<World>>();
+
+function toEncounter(id: string, meta: EncounterMeta): Encounter {
+  return {
+    id,
+    roomType: meta.roomType,
+    isWeak: meta.isWeak,
+    tags: meta.tags ?? [],
+  };
+}
+
+function buildWorld(version: string, raw: RawActsFile): World {
+  const acts: ActBlueprint[] = raw.acts.map((act) => {
+    const ordered = act.encounters.map((id) => {
+      const meta = raw.encounters[id];
+      if (!meta) {
+        throw new Error(`版本 ${version} 缺少遭遇 ${id} 的元数据`);
+      }
+      return toEncounter(id, meta);
+    });
+
+    const isMonster = (e: Encounter) => e.roomType.toLowerCase() === 'monster';
+
+    return {
+      name: act.name,
+      number: act.number,
+      baseRooms: act.baseRooms,
+      weakRooms: act.weakRooms,
+      events: act.events,
+      ancientIds: act.ancients.map((id) => id.toUpperCase()),
+      weak: ordered.filter((e) => isMonster(e) && e.isWeak),
+      regular: ordered.filter((e) => isMonster(e) && !e.isWeak),
+      elite: ordered.filter((e) => e.roomType.toLowerCase() === 'elite'),
+      boss: ordered.filter((e) => e.roomType.toLowerCase() === 'boss'),
+    };
+  });
+
+  return {
+    version,
+    acts,
+    sharedEvents: raw.sharedEvents ?? [],
+    sharedAncients: (raw.sharedAncients ?? []).map((id) => id.toUpperCase()),
+    relicPools: raw.relicPools,
+    encounterById: raw.encounters,
+  };
+}
+
+export function loadWorld(version: string): Promise<World> {
+  const hit = cache.get(version);
+  if (hit) return hit;
+
+  const task = (async () => {
+    const url = `${import.meta.env.BASE_URL}data/${version}/sts2/acts.json`;
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`无法加载 ${version} 的 acts.json（HTTP ${response.status}）`);
+    }
+    const raw = (await response.json()) as RawActsFile;
+    return buildWorld(version, raw);
+  })();
+
+  cache.set(version, task);
+  return task;
+}
+
+/** 已打包进 public/data 的版本列表由 manifest 提供，这里只做兜底排序用 */
+export const KNOWN_VERSIONS = ['0.114.0', '0.107.1', '0.106.1', '0.105.1', '0.103.2', '0.99.1'] as const;

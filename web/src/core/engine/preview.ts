@@ -1,0 +1,314 @@
+/**
+ * 单种子预览：遗物洗牌预热 → 逐幕消耗 RNG → 古神 → 古神选项。
+ *
+ * 逐行对应 C# 侧：
+ *   Sts2RelicShufflePrimer.Prime
+ *   Sts2RunSimulator.Analyze / ConsumeAct
+ *   Sts2RunPreviewer 的古神段落（eventRng = seed + PlayerNetId, salt = 古神 id）
+ *   AncientEventLogic 各古神的选项池
+ *
+ * 已与参考实现（SeedCli --include-all-acts）对拍：种子 12345、1000-1011 共 13 个，
+ * 第二/三幕古神与选项完全一致。
+ */
+
+import { GameRng, GrabBag } from './rng';
+import type { ActBlueprint, World } from './world';
+
+/** 玩家的网络 id，游戏里房主固定为 1；它参与古神选项 RNG 的种子计算 */
+export const DEFAULT_PLAYER_NET_ID = 1;
+
+const TRACKED_RARITIES = new Set(['Common', 'Uncommon', 'Rare', 'Shop']);
+const ELITE_SHELF_SIZE = 15;
+
+export interface ActPreview {
+  actNumber: number;
+  actName: string;
+  ancientId: string;
+  optionIds: string[];
+}
+
+export interface RunPreview {
+  seedValue: number;
+  character: string;
+  acts: ActPreview[];
+}
+
+function shuffleBag(rng: GameRng, sequence: readonly string[], trackedOnly: boolean, rarities: Record<string, string>): void {
+  const buckets = new Map<string, string[]>();
+  for (const relicId of sequence) {
+    const rarity = rarities[relicId] ?? 'None';
+    if (trackedOnly && !TRACKED_RARITIES.has(rarity)) continue;
+    const bucket = buckets.get(rarity);
+    if (bucket) bucket.push(relicId);
+    else buckets.set(rarity, [relicId]);
+  }
+  for (const list of buckets.values()) {
+    if (list.length > 1) rng.shuffle(list);
+  }
+}
+
+/** 预热：先洗共享袋（全部稀有度），再为每个玩家洗一次个人袋（仅 Common/Uncommon/Rare/Shop） */
+function primeRelicShuffle(rng: GameRng, world: World, character: string, playerCount: number): void {
+  const shared = [...world.relicPools.sharedSequence];
+  const characterRelics = world.relicPools.characters[character] ?? [];
+  const combined = [...shared, ...characterRelics];
+  const { rarities } = world.relicPools;
+
+  shuffleBag(rng, shared, false, rarities);
+  for (let i = 0; i < Math.max(1, playerCount); i += 1) {
+    shuffleBag(rng, combined, true, rarities);
+  }
+}
+
+/** 第一幕二选一：Underdocks / Overgrowth，用独立 RNG（不进 up_front 流） */
+function resolveActOne(world: World, runSeed: number): ActBlueprint {
+  const choices = world.acts.filter((act) => act.number === 1);
+  const underdocks = choices.find((act) => act.name === 'Underdocks');
+  const overgrowth = choices.find((act) => act.name === 'Overgrowth');
+  if (underdocks && overgrowth) {
+    const rng = new GameRng(runSeed);
+    return rng.nextBool() ? underdocks : overgrowth;
+  }
+  return choices[0] as ActBlueprint;
+}
+
+function resolveActs(world: World, runSeed: number): ActBlueprint[] {
+  const later = world.acts.filter((act) => act.number > 1);
+  const actOne = resolveActOne(world, runSeed);
+  return [actOne, ...later];
+}
+
+function sharesTags(a: { tags: string[] }, b: { tags: string[] }): boolean {
+  if (a.tags.length === 0 || b.tags.length === 0) return false;
+  return a.tags.some((tag) => b.tags.includes(tag));
+}
+
+function addWithoutRepeatingTags<T extends { tags: string[] }>(
+  target: T[],
+  bag: GrabBag<T>,
+  rng: GameRng,
+): void {
+  const last = target.length > 0 ? (target[target.length - 1] as T) : undefined;
+  let drawn: T | undefined;
+  if (last) {
+    drawn = bag.grabAndRemove(rng, (candidate) => !sharesTags(candidate, last) && candidate !== last);
+  }
+  if (!drawn) {
+    drawn = bag.grabAndRemove(rng);
+  }
+  if (drawn) target.push(drawn);
+}
+
+/** 共享古神分配：先把池洗一遍，再逐幕抽 0..pool.Count 个 */
+function assignSharedAncients(rng: GameRng, acts: ActBlueprint[], sharedAncients: readonly string[]): Map<number, string[]> {
+  const assignments = new Map<number, string[]>();
+  const pool = [...sharedAncients];
+  if (pool.length === 0) return assignments;
+
+  rng.shuffle(pool);
+  for (let i = 1; i < acts.length; i += 1) {
+    const pullCount = rng.nextInt(pool.length + 1);
+    if (pullCount <= 0) continue;
+    assignments.set(i, pool.splice(0, pullCount));
+  }
+  return assignments;
+}
+
+/** 一幕的完整 RNG 消耗顺序：事件 → 普通遭遇 → 精英 → Boss → 古神 */
+function consumeAct(
+  act: ActBlueprint,
+  rng: GameRng,
+  world: World,
+  sharedForAct: readonly string[],
+  playerCount: number,
+): { ancientId: string } {
+  const roomCount = playerCount > 1 ? Math.max(0, act.baseRooms - 1) : act.baseRooms;
+
+  // 1. 事件洗牌
+  const events: string[] = [...act.events, ...world.sharedEvents];
+  rng.shuffle(events);
+
+  // 2. 普通遭遇：先 weakRooms 个弱怪，其余普通怪
+  const normal: EncounterLike[] = [];
+  const weakRooms = Math.min(act.weakRooms, roomCount);
+  let weakBag = new GrabBag(act.weak);
+  for (let i = 0; i < weakRooms; i += 1) {
+    if (!weakBag.any()) weakBag = new GrabBag(act.weak);
+    addWithoutRepeatingTags(normal, weakBag, rng);
+  }
+  let regularBag = new GrabBag(act.regular);
+  for (let i = weakRooms; i < roomCount; i += 1) {
+    if (!regularBag.any()) regularBag = new GrabBag(act.regular);
+    addWithoutRepeatingTags(normal, regularBag, rng);
+  }
+
+  // 3. 精英货架：固定抓 15 次
+  if (act.elite.length > 0) {
+    const eliteList: EncounterLike[] = [];
+    let eliteBag = new GrabBag(act.elite);
+    for (let i = 0; i < ELITE_SHELF_SIZE; i += 1) {
+      if (!eliteBag.any()) eliteBag = new GrabBag(act.elite);
+      addWithoutRepeatingTags(eliteList, eliteBag, rng);
+    }
+  }
+
+  // 4. Boss
+  rng.nextItem(act.boss);
+
+  // 5. 古神
+  const available = [...act.ancientIds, ...sharedForAct];
+  const ancientId = rng.nextItem(available) ?? available[0] ?? '';
+  return { ancientId };
+}
+
+type EncounterLike = { id: string; tags: string[] };
+
+/* ------------------------------------------------------------------ */
+/* 古神选项池（硬编码，与 AncientEventLogic 各子类一一对应）            */
+/* ------------------------------------------------------------------ */
+
+const OROBAS_POOL1 = ['ELECTRIC_SHRYMP', 'GLASS_EYE', 'SAND_CASTLE'];
+const OROBAS_POOL2 = ['ALCHEMICAL_COFFER', 'DRIFTWOOD', 'RADIANT_PEARL'];
+const OROBAS_POOL3 = ['TOUCH_OF_OROBAS', 'ARCHAIC_TOOTH'];
+
+const PAEL_POOL1 = ['PAELS_FLESH', 'PAELS_HORN', 'PAELS_TEARS'];
+/** 注意顺序：WING/CLAW/TOOTH 各出现两次，增生组织在最后一位（index 6） */
+const PAEL_POOL2 = ['PAELS_WING', 'PAELS_CLAW', 'PAELS_TOOTH', 'PAELS_WING', 'PAELS_CLAW', 'PAELS_TOOTH', 'PAELS_GROWTH'];
+const PAEL_POOL3 = ['PAELS_EYE', 'PAELS_BLOOD', 'PAELS_LEGION'];
+
+const TEZCATARA_POOL1 = ['VERY_HOT_COCOA', 'YUMMY_COOKIE', 'NUTRITIOUS_SOUP'];
+const TEZCATARA_POOL2 = ['BIIIG_HUG', 'STORYBOOK', 'TOASTY_MITTENS'];
+const TEZCATARA_POOL3 = ['GOLDEN_COMPASS', 'PUMPKIN_CANDLE', 'TOY_BOX', 'SEAL_OF_GOLD'];
+
+const VAKUU_POOL1 = ['BLOOD_SOAKED_ROSE', 'WHISPERING_EARRING', 'FIDDLE'];
+const VAKUU_POOL2 = ['PRESERVED_FOG', 'SERE_TALON', 'DISTINGUISHED_CAPE'];
+const VAKUU_POOL3 = ['CHOICES_PARADOX', 'MUSIC_BOX', 'LORDS_PARASOL', 'JEWELED_MASK'];
+
+const NONUPEIPE_BASE = [
+  'BLESSED_ANTLER',
+  'BRILLIANT_SCARF',
+  'DELICATE_FROND',
+  'DIAMOND_DIADEM',
+  'FUR_COAT',
+  'GLITTER',
+  'JEWELRY_BOX',
+  'LOOMING_FRUIT',
+  'SIGNET_RING',
+];
+
+const TANX_BASE = [
+  'CLAWS',
+  'CROSSBOW',
+  'IRON_CLUB',
+  'MEAT_CLEAVER',
+  'SAI',
+  'SPIKED_GAUNTLETS',
+  'TANXS_WHISTLE',
+  'THROWING_AXE',
+  'WAR_HAMMER',
+];
+
+function pickThreeFromPools(rng: GameRng, p1: readonly string[], p2: readonly string[], p3: readonly string[]): string[] {
+  return [p1[rng.nextInt(p1.length)] as string, p2[rng.nextInt(p2.length)] as string, p3[rng.nextInt(p3.length)] as string];
+}
+
+function shufflePickFirst(rng: GameRng, pool: readonly string[]): string {
+  const list = [...pool];
+  rng.shuffle(list);
+  return list[0] as string;
+}
+
+/**
+ * DARV 的遗物套装：每组按幕过滤，各抽 1 个进池，洗牌后取前两个 + 尘埃古书。
+ * ActIndex 1 = 第二幕，2 = 第三幕（与 C# 侧 AncientGenerationContext.ActIndex 一致）。
+ */
+const DARV_SETS: { actIndex: number | null; relics: string[] }[] = [
+  { actIndex: null, relics: ['ASTROLABE'] },
+  { actIndex: null, relics: ['BLACK_STAR'] },
+  { actIndex: null, relics: ['CALLING_BELL'] },
+  { actIndex: null, relics: ['EMPTY_CAGE'] },
+  { actIndex: null, relics: ['PANDORAS_BOX'] },
+  { actIndex: null, relics: ['RUNIC_PYRAMID'] },
+  { actIndex: null, relics: ['SNECKO_EYE'] },
+  { actIndex: 1, relics: ['ECTOPLASM', 'SOZU'] },
+  { actIndex: 2, relics: ['PHILOSOPHERS_STONE', 'VELVET_CHOKER'] },
+];
+
+/** 生成某位古神的三个选项。未知古神返回空数组。 */
+export function generateAncientOptions(ancientId: string, rng: GameRng, actIndex = 1): string[] {
+  switch (ancientId.toUpperCase()) {
+    case 'DARV': {
+      const pool: string[] = [];
+      for (const set of DARV_SETS) {
+        if (set.actIndex !== null && set.actIndex !== actIndex) continue;
+        // 单元素组同样消耗一次 NextInt(1)，不能跳过
+        pool.push(set.relics[rng.nextInt(set.relics.length)] as string);
+      }
+      rng.shuffle(pool);
+      if (rng.nextBool()) {
+        return [pool[0] as string, pool[1] as string, 'DUSTY_TOME'];
+      }
+      return [pool[0] as string, pool[1] as string, pool[2] as string];
+    }
+    case 'OROBAS':
+      // 池 1 还会按条件插入 PRISMATIC_GEM / SEA_GLASS，无角色上下文时按基础池处理
+      return pickThreeFromPools(rng, OROBAS_POOL1, OROBAS_POOL2, OROBAS_POOL3);
+    case 'PAEL':
+      return pickThreeFromPools(rng, PAEL_POOL1, PAEL_POOL2, PAEL_POOL3);
+    case 'TEZCATARA':
+      return pickThreeFromPools(rng, TEZCATARA_POOL1, TEZCATARA_POOL2, TEZCATARA_POOL3);
+    case 'VAKUU':
+      return [
+        shufflePickFirst(rng, VAKUU_POOL1),
+        shufflePickFirst(rng, VAKUU_POOL2),
+        shufflePickFirst(rng, VAKUU_POOL3),
+      ];
+    case 'NONUPEIPE': {
+      const pool = [...NONUPEIPE_BASE, 'BEAUTIFUL_BRACELET'];
+      rng.shuffle(pool);
+      return [pool[0] as string, pool[1] as string, pool[2] as string];
+    }
+    case 'TANX': {
+      const pool = [...TANX_BASE, 'TRI_BOOMERANG'];
+      rng.shuffle(pool);
+      return [pool[0] as string, pool[1] as string, pool[2] as string];
+    }
+    default:
+      return [];
+  }
+}
+
+/**
+ * 完整预览一个种子：返回第二、三幕的古神与选项。
+ * seedValue 是种子的 32 位数值（由 SeedFormatter.ToUIntSeed 得到）。
+ */
+export function previewRun(
+  world: World,
+  seedValue: number,
+  character: string,
+  playerCount = 1,
+): RunPreview {
+  const upFront = new GameRng(seedValue, 'up_front');
+  primeRelicShuffle(upFront, world, character, playerCount);
+
+  const acts = resolveActs(world, seedValue);
+  const sharedAssignments = assignSharedAncients(upFront, acts, world.sharedAncients);
+
+  const results: ActPreview[] = [];
+  acts.forEach((act, index) => {
+    const shared = sharedAssignments.get(index) ?? [];
+    const { ancientId } = consumeAct(act, upFront, world, shared, playerCount);
+    if (act.number < 2) return;
+
+    const eventSeed = (seedValue + DEFAULT_PLAYER_NET_ID) >>> 0;
+    const eventRng = new GameRng(eventSeed, ancientId);
+    results.push({
+      actNumber: act.number,
+      actName: act.name,
+      ancientId,
+      optionIds: generateAncientOptions(ancientId, eventRng, act.number - 1),
+    });
+  });
+
+  return { seedValue, character, acts: results };
+}

@@ -1,0 +1,12 @@
+# 依赖与构建产物
+node_modules/
+web/dist/
+web/public/data/
+
+# 本地提取中间产物（数据已随 data/ 分发）
+src-ref/
+extract-root/
+.dsh-figures/
+
+*.log
+.DS_Store
