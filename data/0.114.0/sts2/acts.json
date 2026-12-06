@@ -830,6 +830,16 @@
         "ORANGE_DOUGH",
         "REGALITE",
         "VITRUVIAN_MINION"
+      ],
+      "Fool": [
+        "BIZARRE_LAMP",
+        "CONDUCTORS_BATON",
+        "EXERCISE_MAT",
+        "FERTILIZER",
+        "OCARINA",
+        "SONG_BOW",
+        "TWINE",
+        "WHITTLING_KNIFE"
       ]
     },
     "rarities": {

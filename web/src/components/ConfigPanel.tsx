@@ -2,7 +2,7 @@ import type { RunConfig, FilterState, RollMode } from '../core/filter';
 import { countCriteria } from '../core/filter';
 import { isValidSeed, normalizeSeed } from '../core/search';
 import type { VersionData } from '../data/loader';
-import { CHARACTERS } from '../data/ancients';
+import { charactersForVersion } from '../data/ancients';
 import { GroupCard } from './GroupCard';
 import { MultiSelect } from './MultiSelect';
 
@@ -121,7 +121,7 @@ export function ConfigPanel({
               onChange={(event) => onConfigChange({ character: event.target.value })}
               disabled={running}
             >
-              {CHARACTERS.map((character) => (
+              {charactersForVersion(data?.version ?? '').map((character) => (
                 <option key={character.id} value={character.id}>
                   {character.nameZh}（{character.id}）
                 </option>

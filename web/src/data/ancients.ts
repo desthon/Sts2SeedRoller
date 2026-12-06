@@ -153,14 +153,36 @@ export const ANCIENTS: Record<string, AncientMeta> = {
   },
 };
 
-/** 角色中文名。数据里只有英文 id，游戏本地化文件不含角色名，故在此维护。 */
-export const CHARACTERS: { id: string; nameZh: string }[] = [
+/**
+ * 角色中文名，取自游戏本地化表 characters.json 的 `<ID>.title`。
+ * since 是该角色首次出现的版本：愚者是 0.114.0 新增，旧版本选了也搜不出东西。
+ */
+export const CHARACTERS: { id: string; nameZh: string; since?: string }[] = [
   { id: 'Ironclad', nameZh: '铁甲战士' },
   { id: 'Silent', nameZh: '静默猎手' },
   { id: 'Defect', nameZh: '故障机器人' },
-  { id: 'Necrobinder', nameZh: '亡灵缚者' },
-  { id: 'Regent', nameZh: '摄政' },
+  { id: 'Necrobinder', nameZh: '亡灵契约师' },
+  { id: 'Regent', nameZh: '储君' },
+  { id: 'Fool', nameZh: '愚者', since: '0.114.0' },
 ];
+
+function versionAtLeast(version: string, minimum: string): boolean {
+  const a = version.split('.').map(Number);
+  const b = minimum.split('.').map(Number);
+  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+    const x = a[i] ?? 0;
+    const y = b[i] ?? 0;
+    if (x !== y) return x > y;
+  }
+  return true;
+}
+
+/** 该版本可选的角色（愚者只在 0.114.0 及以后出现） */
+export function charactersForVersion(version: string): typeof CHARACTERS {
+  // 数据还没加载完时不猜版本，先只给基础角色
+  if (!version) return CHARACTERS.filter((character) => !character.since);
+  return CHARACTERS.filter((character) => !character.since || versionAtLeast(version, character.since));
+}
 
 export function getAncientName(id: string | undefined): string {
   if (!id) return '任意';
