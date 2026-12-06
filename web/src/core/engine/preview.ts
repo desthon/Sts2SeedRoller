@@ -181,10 +181,11 @@ type EncounterLike = { id: string; tags: string[] };
 /* ------------------------------------------------------------------ */
 
 /** 五个可选角色，用于 OROBAS 的「另一个角色」抽取 */
-const ALL_CHARACTERS = ['Ironclad', 'Silent', 'Defect', 'Necrobinder', 'Regent'];
+const ALL_CHARACTERS = ['Ironclad', 'Silent', 'Defect', 'Necrobinder', 'Regent', 'Fool'];
 
 const OROBAS_POOL1 = ['ELECTRIC_SHRYMP', 'GLASS_EYE', 'SAND_CASTLE'];
-const OROBAS_POOL2 = ['ALCHEMICAL_COFFER', 'DRIFTWOOD', 'RADIANT_PEARL'];
+// Orobas.OptionPool2 是 4 个：AlchemicalCoffer / Driftwood / RadiantPearl / SandCastle
+const OROBAS_POOL2 = ['ALCHEMICAL_COFFER', 'DRIFTWOOD', 'RADIANT_PEARL', 'SAND_CASTLE'];
 const OROBAS_POOL3 = ['TOUCH_OF_OROBAS', 'ARCHAIC_TOOTH'];
 
 const PAEL_POOL1 = ['PAELS_FLESH', 'PAELS_HORN', 'PAELS_TEARS'];
