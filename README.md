@@ -109,6 +109,8 @@ RNG 是逐值对拍的，不是"看起来对"：
 
 已打包 `0.114.0`、`0.107.1`、`0.106.1`、`0.105.1`、`0.103.2`、`0.99.1`。
 
+第一幕用独立流 `act_selection` 在 `[Overgrowth, Underdocks]` 里抽（顺序由 `ModelDb.Acts` 保证：先默认后非默认），不消耗 `up_front`。
+
 RNG 层按 `sts2.dll` 反编译结果实现：种子文本经 **XXHash64** 得到 64 位 `RunSeed`，各随机流为 `Rng(RunSeed, snake_case(流名))`，核心是 **xoshiro256\*\***（Splitmix64 播种）。洗牌走 `UnstableShuffle`——先用 `NextUnsignedLong()` 重新播种一个子 RNG 再做 Fisher-Yates。
 
 涅奥规则分三档：`< 0.103.2` 用基础池，`>= 0.103.2` 用新版池，`>= 0.106.1` 再换一次（SCROLL_BOXES 进正面池、SILKEN_TRESS 进负面池）。先古之民池在 0.107.1 → 0.114.0 之间顺序未变。

@@ -42,8 +42,11 @@ function shuffleBag(rng: GameRng, sequence: readonly string[], trackedOnly: bool
     if (bucket) bucket.push(relicId);
     else buckets.set(rarity, [relicId]);
   }
+  // 游戏里是 foreach (_deques.Values) value2.UnstableShuffle(rng)：
+  // 每个桶都洗，哪怕只有一个元素——UnstableShuffle 内部先 NextUnsignedLong() 重播子 RNG，
+  // 单元素也会消耗一次。这里不能跳过。
   for (const list of buckets.values()) {
-    if (list.length > 1) rng.shuffle(list);
+    rng.shuffle(list);
   }
 }
 
@@ -60,14 +63,24 @@ function primeRelicShuffle(rng: GameRng, world: World, character: string, player
   }
 }
 
-/** 第一幕二选一：Underdocks / Overgrowth，用独立 RNG（不进 up_front 流） */
+/**
+ * 第一幕二选一：Underdocks / Overgrowth。
+ *
+ * 对应 StartRunLobby.BeginRunLocally：
+ *   Rng rng = new Rng(GetDeterministicHashCode(seed), "act_selection");
+ *   ActModel.GetRandomList(rng, ...)  // 每个幕序号一次 NextItem
+ *
+ * 顺序由 ModelDb.Acts 保证：按幕序号、再按 default/非 default 排，
+ * 所以第一幕组是 [Overgrowth, Underdocks]。独立流，不消耗 up_front。
+ */
 function resolveActOne(world: World, runSeed: bigint): ActBlueprint {
   const choices = world.acts.filter((act) => act.number === 1);
-  const underdocks = choices.find((act) => act.name === 'Underdocks');
-  const overgrowth = choices.find((act) => act.name === 'Overgrowth');
-  if (underdocks && overgrowth) {
-    const rng = new GameRng(runSeed);
-    return rng.nextBool() ? underdocks : overgrowth;
+  const ordered = ['Overgrowth', 'Underdocks']
+    .map((name) => choices.find((act) => act.name === name))
+    .filter((act): act is ActBlueprint => act !== undefined);
+  if (ordered.length > 0) {
+    const rng = new GameRng(runSeed, 'act_selection');
+    return rng.nextItem(ordered) as ActBlueprint;
   }
   return choices[0] as ActBlueprint;
 }
