@@ -1,121 +1,254 @@
 /**
- * 游戏 RNG 的精确移植。
+ * 游戏 RNG 的精确移植（按 sts2.dll 反编译结果，不是猜的）。
  *
  * 对应 C# 侧：
- *   SeedModel/Rng/GameRng.cs      → GameRng（.NET Framework 兼容 PRNG）
- *   SeedModel/Collections/GrabBag.cs → GrabBag
+ *   MegaCrit.Sts2.Core.Random.MegaRandom  → xoshiro256**（4 个 ulong 状态，Splitmix64 播种）
+ *   MegaCrit.Sts2.Core.Random.Rng         → 带 counter 的封装
+ *   MegaCrit.Sts2.Core.Helpers.StringHelper.GetDeterministicHashCode → XXHash64(str, seed=0)
+ *   MegaCrit.Sts2.Core.Runs.RunRngSet     → Seed = XXHash64(种子文本)，各流 = Rng(Seed, snake_case(枚举名))
  *
- * 关键点：游戏用的是 `new System.Random(unchecked((int)seed))`，在 .NET 6+ 上
- * 走的是 Net5CompatSeedImpl（55 元素种子数组的减法发生器），不是 xoshiro。
- * 这里按 System.Private.CoreLib 的 CompatPrng 逐行复刻，已用 C# 参考实现
- * 对拍 5 个种子的 Next()/Next(100)/NextDouble() 序列。
+ * 三个容易踩错的地方：
+ *   1. 哈希是 XXHash64（64 位），不是老的 int 版 GetDeterministicHashCodeOld。
+ *      老版本只用于 "old" 前缀的旧存档种子。
+ *   2. MegaRandom 是 xoshiro256**，不是 .NET Random 的 CompatPrng。
+ *   3. UnstableShuffle 会先用 rng.NextUnsignedLong() 重新播种一个子 RNG 再做 Fisher-Yates，
+ *      不是直接用原 RNG 洗。
+ *
+ * JS 没有原生 64 位整数，这里统一用 BigInt。
  */
 
-const INT_MAX = 2147483647;
-const INT_MIN = -2147483648;
+const MASK64 = (1n << 64n) - 1n;
 
-/** C# string.GetHashCode 的确定性替代实现（SeedModel 里的 GetDeterministicHashCode）。 */
-export function deterministicHash(text: string): number {
-  let hash1 = 352654597;
-  let hash2 = hash1;
-  for (let i = 0; i < text.length; i += 2) {
-    hash1 = (((hash1 << 5) + hash1) ^ text.charCodeAt(i)) | 0;
-    if (i === text.length - 1) break;
-    hash2 = (((hash2 << 5) + hash2) ^ text.charCodeAt(i + 1)) | 0;
-  }
-  return (hash1 + Math.imul(hash2, 1566083941)) | 0;
+function rotl64(x: bigint, r: bigint): bigint {
+  return ((x << r) | (x >> (64n - r))) & MASK64;
 }
+
+/* ------------------------------------------------------------------ */
+/* XXHash64                                                            */
+/* ------------------------------------------------------------------ */
+
+const P1 = 11400714785074694791n;
+const P2 = 14029467366897019727n;
+const P3 = 1609587929392839161n;
+const P4 = 9650029242287828579n;
+const P5 = 2870177450012600261n;
+
+function readU64LE(buf: Uint8Array, at: number): bigint {
+  let v = 0n;
+  for (let i = 7; i >= 0; i -= 1) v = (v << 8n) | BigInt(buf[at + i] as number);
+  return v;
+}
+
+function readU32LE(buf: Uint8Array, at: number): bigint {
+  return (
+    BigInt(buf[at] as number) |
+    (BigInt(buf[at + 1] as number) << 8n) |
+    (BigInt(buf[at + 2] as number) << 16n) |
+    (BigInt(buf[at + 3] as number) << 24n)
+  );
+}
+
+function xxhRound(acc: bigint, lane: bigint): bigint {
+  const a = (acc + lane * P2) & MASK64;
+  return (rotl64(a, 31n) * P1) & MASK64;
+}
+
+function xxhMergeRound(acc: bigint, val: bigint): bigint {
+  const a = acc ^ xxhRound(0n, val);
+  return ((a * P1) + P4) & MASK64;
+}
+
+/** XXHash64，与 C# 的 XxHash64.HashToUInt64(span, 0) 一致 */
+export function xxhash64(data: Uint8Array, seed = 0n): bigint {
+  const len = data.length;
+  let i = 0;
+  let h: bigint;
+
+  if (len >= 32) {
+    let v1 = (seed + P1 + P2) & MASK64;
+    let v2 = (seed + P2) & MASK64;
+    let v3 = seed & MASK64;
+    let v4 = (seed - P1) & MASK64;
+
+    while (i <= len - 32) {
+      v1 = xxhRound(v1, readU64LE(data, i));
+      v2 = xxhRound(v2, readU64LE(data, i + 8));
+      v3 = xxhRound(v3, readU64LE(data, i + 16));
+      v4 = xxhRound(v4, readU64LE(data, i + 24));
+      i += 32;
+    }
+
+    h = (rotl64(v1, 1n) + rotl64(v2, 7n) + rotl64(v3, 12n) + rotl64(v4, 18n)) & MASK64;
+    h = xxhMergeRound(h, v1);
+    h = xxhMergeRound(h, v2);
+    h = xxhMergeRound(h, v3);
+    h = xxhMergeRound(h, v4);
+  } else {
+    h = (seed + P5) & MASK64;
+  }
+
+  h = (h + BigInt(len)) & MASK64;
+
+  while (i <= len - 8) {
+    const k = xxhRound(0n, readU64LE(data, i));
+    h = ((rotl64(h ^ k, 27n) * P1) + P4) & MASK64;
+    i += 8;
+  }
+
+  if (i <= len - 4) {
+    h = ((rotl64(h ^ ((readU32LE(data, i) * P1) & MASK64), 23n) * P2) + P3) & MASK64;
+    i += 4;
+  }
+
+  while (i < len) {
+    h = (rotl64(h ^ ((BigInt(data[i] as number) * P5) & MASK64), 11n) * P1) & MASK64;
+    i += 1;
+  }
+
+  h ^= h >> 33n;
+  h = (h * P2) & MASK64;
+  h ^= h >> 29n;
+  h = (h * P3) & MASK64;
+  h ^= h >> 32n;
+  return h & MASK64;
+}
+
+const utf8 = new TextEncoder();
+
+/** C# StringHelper.GetDeterministicHashCode：UTF-8 字节的 XXHash64，seed=0 */
+export function deterministicHash(text: string): bigint {
+  return xxhash64(utf8.encode(text), 0n);
+}
+
+/** C# StringHelper.SnakeCase：UpFront → up_front */
+export function snakeCase(text: string): string {
+  return text.replace(/(?<=[a-z0-9])(?=[A-Z])/g, '_').toLowerCase();
+}
+
+/* ------------------------------------------------------------------ */
+/* xoshiro256**                                                        */
+/* ------------------------------------------------------------------ */
+
+function splitmix64(state: bigint): [bigint, bigint] {
+  const next = (state + 11400714819323198485n) & MASK64;
+  let z = next;
+  z = ((z ^ (z >> 30n)) * 13787848793156543929n) & MASK64;
+  z = ((z ^ (z >> 27n)) * 10723151780598845931n) & MASK64;
+  return [next, (z ^ (z >> 31n)) & MASK64];
+}
+
+/** MegaCrit.Sts2.Core.Random.MegaRandom */
+export class MegaRandom {
+  private s0 = 0n;
+  private s1 = 0n;
+  private s2 = 0n;
+  private s3 = 0n;
+
+  constructor(seed: bigint) {
+    let state = seed & MASK64;
+    let v: bigint;
+    [state, v] = splitmix64(state);
+    this.s0 = v;
+    [state, v] = splitmix64(state);
+    this.s1 = v;
+    [state, v] = splitmix64(state);
+    this.s2 = v;
+    [state, v] = splitmix64(state);
+    this.s3 = v;
+  }
+
+  /** 基础采样：xoshiro256** 的一步 */
+  nextULongInner(): bigint {
+    const s = this.s0;
+    const s1 = this.s1;
+    const s2 = this.s2;
+    const s3 = this.s3;
+
+    const result = (rotl64((s1 * 5n) & MASK64, 7n) * 9n) & MASK64;
+    const t = (s1 << 17n) & MASK64;
+
+    const n2 = s2 ^ s;
+    const n3 = s3 ^ s1;
+    const n1 = s1 ^ n2;
+    const n0 = s ^ n3;
+    const m2 = n2 ^ t;
+    const m3 = rotl64(n3, 45n);
+
+    this.s0 = n0;
+    this.s1 = n1;
+    this.s2 = m2;
+    this.s3 = m3;
+    return result;
+  }
+
+  /** [0, 1) 的 double，取高 53 位 */
+  nextDouble(): number {
+    return Number(this.nextULongInner() >> 11n) * 1.1102230246251565e-16;
+  }
+
+  /** C# NextInner：向下取整的 double 乘法 */
+  nextInner(maxValue: number): number {
+    return Math.trunc(this.nextDouble() * maxValue);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Rng：带 counter 的封装                                              */
+/* ------------------------------------------------------------------ */
 
 export class GameRng {
   /** 派生后的实际种子（含 salt 偏移） */
-  readonly seed: number;
+  readonly seed: bigint;
   /** 已消耗的采样次数，仅用于调试 */
   counter = 0;
 
-  private readonly state: Int32Array;
-  private inext = 0;
-  private inextp = 21;
+  private readonly random: MegaRandom;
 
-  constructor(seed: number, salt?: string) {
-    let value = seed >>> 0;
+  /**
+   * @param seed 种子值（ulong）
+   * @param salt 可选的流名，会加上 XXHash64(salt)，对应 C# 的 new Rng(seed, name)
+   */
+  constructor(seed: bigint | number, salt?: string) {
+    let value = typeof seed === 'bigint' ? seed & MASK64 : BigInt(Math.trunc(seed)) & MASK64;
     if (salt !== undefined) {
-      value = (value + (deterministicHash(salt) >>> 0)) >>> 0;
+      value = (value + deterministicHash(salt)) & MASK64;
     }
     this.seed = value;
-    this.state = new Int32Array(56);
-    this.initialize(value | 0);
+    this.random = new MegaRandom(value);
   }
 
-  private initialize(seed: number): void {
-    const a = this.state;
-    const num = seed === INT_MIN ? INT_MAX : Math.abs(seed);
-    let num2 = (a[55] = (161803398 - num) | 0);
-    let num3 = 1;
-    let num4 = 0;
-
-    for (let i = 1; i < 55; i += 1) {
-      num4 = (num4 + 21) | 0;
-      if (num4 >= 55) num4 -= 55;
-      a[num4] = num3;
-      num3 = (num2 - num3) | 0;
-      if (num3 < 0) num3 = (num3 + INT_MAX) | 0;
-      num2 = a[num4] as number;
-    }
-
-    for (let j = 1; j < 5; j += 1) {
-      for (let k = 1; k < 56; k += 1) {
-        let n5 = k + 30;
-        if (n5 >= 55) n5 -= 55;
-        a[k] = ((a[k] as number) - (a[1 + n5] as number)) | 0;
-        if ((a[k] as number) < 0) a[k] = ((a[k] as number) + INT_MAX) | 0;
-      }
-    }
-  }
-
-  private internalSample(): number {
-    let inext = this.inext;
-    if (++inext >= 56) inext = 1;
-    let inextp = this.inextp;
-    if (++inextp >= 56) inextp = 1;
-
-    let num = ((this.state[inext] as number) - (this.state[inextp] as number)) | 0;
-    if (num === INT_MAX) num -= 1;
-    if (num < 0) num = (num + INT_MAX) | 0;
-
-    this.state[inext] = num;
-    this.inext = inext;
-    this.inextp = inextp;
-    return num;
-  }
-
-  /** Random.Sample()：InternalSample() * (1 / int.MaxValue) */
-  sample(): number {
-    return this.internalSample() * 4.656612875245797e-10;
-  }
-
-  next(): number {
+  nextULong(): bigint {
     this.counter += 1;
-    return this.internalSample();
+    return this.random.nextULongInner();
   }
 
+  /** C# Rng.NextBool = _random.Next(2) == 0，不是位测试 */
+  nextBool(): boolean {
+    this.counter += 1;
+    return this.random.nextInner(2) === 0;
+  }
+
+  /** [0, maxExclusive) */
   nextInt(maxExclusive: number): number {
     this.counter += 1;
-    return Math.trunc(this.sample() * maxExclusive);
+    return this.random.nextInner(maxExclusive);
+  }
+
+  /** [minInclusive, maxExclusive) */
+  nextIntRange(minInclusive: number, maxExclusive: number): number {
+    this.counter += 1;
+    return this.random.nextInner(maxExclusive - minInclusive) + minInclusive;
   }
 
   nextDouble(): number {
     this.counter += 1;
-    return this.sample();
+    return this.random.nextDouble();
   }
 
-  /** 对应 C# 的 NextFloat：先取 double 再截成单精度 */
-  nextFloat(): number {
-    return Math.fround(this.nextDouble());
-  }
-
-  nextBool(): boolean {
+  /** C# Rng.NextFloat：float(NextDouble() * (max-min) + min) */
+  nextFloat(max = 1): number {
     this.counter += 1;
-    return Math.trunc(this.sample() * 2) === 0;
+    return Math.fround(this.random.nextDouble() * max);
   }
 
   nextItem<T>(items: readonly T[]): T | undefined {
@@ -123,14 +256,21 @@ export class GameRng {
     return items[this.nextInt(items.length)];
   }
 
-  /** Fisher-Yates，从尾向前，与 GameRng.Shuffle 一致 */
-  shuffle<T>(list: T[]): void {
-    for (let i = list.length - 1; i > 0; i -= 1) {
-      const swapIndex = this.nextInt(i + 1);
-      const tmp = list[i] as T;
-      list[i] = list[swapIndex] as T;
-      list[swapIndex] = tmp;
+  /**
+   * C# ListExtensions.UnstableShuffle：先用 NextUnsignedLong() 重新播种一个子 RNG，
+   * 再用子 RNG 做倒序 Fisher-Yates。直接用原 RNG 洗会得到不同结果。
+   */
+  shuffle<T>(list: T[]): T[] {
+    const sub = new GameRng(this.nextULong());
+    let n = list.length;
+    while (n > 1) {
+      n -= 1;
+      const j = sub.nextInt(n + 1);
+      const tmp = list[n] as T;
+      list[n] = list[j] as T;
+      list[j] = tmp;
     }
+    return list;
   }
 }
 

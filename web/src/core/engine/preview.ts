@@ -28,7 +28,7 @@ export interface ActPreview {
 }
 
 export interface RunPreview {
-  seedValue: number;
+  seedValue: bigint;
   character: string;
   acts: ActPreview[];
 }
@@ -61,7 +61,7 @@ function primeRelicShuffle(rng: GameRng, world: World, character: string, player
 }
 
 /** 第一幕二选一：Underdocks / Overgrowth，用独立 RNG（不进 up_front 流） */
-function resolveActOne(world: World, runSeed: number): ActBlueprint {
+function resolveActOne(world: World, runSeed: bigint): ActBlueprint {
   const choices = world.acts.filter((act) => act.number === 1);
   const underdocks = choices.find((act) => act.name === 'Underdocks');
   const overgrowth = choices.find((act) => act.name === 'Overgrowth');
@@ -72,7 +72,7 @@ function resolveActOne(world: World, runSeed: number): ActBlueprint {
   return choices[0] as ActBlueprint;
 }
 
-function resolveActs(world: World, runSeed: number): ActBlueprint[] {
+function resolveActs(world: World, runSeed: bigint): ActBlueprint[] {
   const later = world.acts.filter((act) => act.number > 1);
   const actOne = resolveActOne(world, runSeed);
   return [actOne, ...later];
@@ -297,7 +297,7 @@ export function generateAncientOptions(ancientId: string, rng: GameRng, actIndex
  */
 export function previewRun(
   world: World,
-  seedValue: number,
+  seedValue: bigint,
   character: string,
   playerCount = 1,
 ): RunPreview {
@@ -313,8 +313,9 @@ export function previewRun(
     const { ancientId } = consumeAct(act, upFront, world, shared, playerCount);
     if (act.number < 2) return;
 
-    const eventSeed = (seedValue + DEFAULT_PLAYER_NET_ID) >>> 0;
-    const eventRng = new GameRng(eventSeed, ancientId);
+    // 事件 Rng = Rng(RunSeed + (IsShared ? 0 : slotIndex) + hash(事件id))
+    // 单人时 slot 为 0，先古之民按共享事件处理
+    const eventRng = new GameRng(seedValue, ancientId);
     results.push({
       actNumber: act.number,
       actName: act.name,

@@ -40,7 +40,7 @@ export interface NeowDataset {
 }
 
 export interface RewardContext {
-  runSeed: number;
+  runSeed: bigint;
   character: string;
   playerCount: number;
   ascensionLevel: number;
@@ -55,7 +55,6 @@ export interface NeowReward {
   group?: string;
 }
 
-const PLAYER_NET_ID = 1;
 const SCARCITY_ASCENSION_LEVEL = 10;
 
 const BASIC_CARDS: Record<string, { strike: string; defend: string }> = {
@@ -299,8 +298,8 @@ function generateScrollBoxBundles(
 }
 
 function rewardsRng(ctx: RewardContext): GameRng {
-  const seed = (ctx.runSeed + PLAYER_NET_ID) >>> 0;
-  return new GameRng(seed, 'rewards');
+  // Player.InitializeSeed：PlayerRng.Seed = XXHash64(种子文本) + 玩家槽位；单人槽位为 0
+  return new GameRng(ctx.runSeed, 'rewards');
 }
 
 function runRng(ctx: RewardContext, name: string): GameRng {

@@ -9,11 +9,10 @@
  * 结果顺序为 [正面1, 正面2, 负面]。
  */
 
-import { GameRng } from './rng';
+import { GameRng, deterministicHash } from './rng';
 
-/** hash("NEOW")，C# 侧 NeowGenerationContext.NeowEventHash */
-const NEOW_EVENT_HASH = 348630327;
-const DEFAULT_PLAYER_NET_ID = 1;
+/** 涅奥事件的 Rng 种子 = RunSeed + XXHash64("NEOW")（IsShared 事件，不加玩家槽位） */
+const NEOW_SALT = 'NEOW';
 
 const BASE_POSITIVE = [
   'ARCANE_SCROLL',
@@ -126,13 +125,13 @@ export interface NeowOptionsResult {
  * @param scrollBoxesEligible 是否解锁了卷轴盒（默认 true）
  */
 export function generateNeowOptions(
-  runSeed: number,
+  runSeed: bigint,
   version: string,
   playerCount = 1,
   scrollBoxesEligible = true,
 ): NeowOptionsResult {
   const rules = neowRulesVersion(version);
-  const neowSeed = (runSeed + DEFAULT_PLAYER_NET_ID + NEOW_EVENT_HASH) >>> 0;
+  const neowSeed = runSeed + deterministicHash(NEOW_SALT);
   const rng = new GameRng(neowSeed);
 
   // 1) 负面池

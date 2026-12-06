@@ -39,7 +39,7 @@ export interface WorkerReward {
 
 export interface WorkerResult {
   seed: string;
-  seedValue: number;
+  seedValue: bigint;
   /** 第一幕：涅奥三个选项，以及每个选项实际给出的卡牌/药水 */
   act1Options?: string[];
   act1Rewards?: WorkerReward[];
@@ -87,8 +87,8 @@ export function advanceSeed(seed: string, delta: number): string {
   return numberToSeed(seedToNumber(seed) + delta);
 }
 
-export function seedToUInt(seed: string): number {
-  return deterministicHash(normalizeSeed(seed)) >>> 0;
+export function seedToUInt(seed: string): bigint {
+  return deterministicHash(normalizeSeed(seed));
 }
 
 function randomSeedText(): string {
