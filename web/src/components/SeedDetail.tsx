@@ -41,6 +41,25 @@ function optionDescription(data: VersionData | null, id: string): string {
   return data?.optionById[id]?.description ?? '';
 }
 
+/** 涅奥选项（第一幕）走的是 neow 列表，不是先古之民那张表 */
+function neowOption(data: VersionData | null, id: string) {
+  return data?.neow.find((option) => option.relicId === id || option.id === id);
+}
+
+function neowTitle(data: VersionData | null, id: string): string {
+  return neowOption(data, id)?.title ?? id;
+}
+
+function neowDescription(data: VersionData | null, id: string): string {
+  return neowOption(data, id)?.description ?? '';
+}
+
+function rewardTitle(data: VersionData | null, type: string, id: string): string {
+  if (type === 'card') return data?.cards.find((card) => card.id === id)?.title ?? id;
+  if (type === 'potion') return data?.potions.find((potion) => potion.id === id)?.title ?? id;
+  return data?.relics.find((relic) => relic.id === id)?.title ?? id;
+}
+
 export function SeedDetail({ result, config, data, onClose }: SeedDetailProps) {
   const [copied, setCopied] = useState(false);
 
@@ -95,12 +114,39 @@ export function SeedDetail({ result, config, data, onClose }: SeedDetailProps) {
       <details className="act-block" open>
         <summary>
           <span className="act-block__label">第一幕 · 涅奥</span>
-          <span className="act-block__value">接口未返回明细</span>
+          <span className="act-block__value">
+            {result.act1 ? `${result.act1.options.length} 个选项` : '未返回'}
+          </span>
         </summary>
-        <p className="hint">
-          SeedResult 目前只包含第二、三幕的先古之民明细。需要展示涅奥遗物/卡牌/药水的命中结果时，
-          在 src/core/search.ts 的 SeedResult 上补 act1 字段，本面板会随之显示。
-        </p>
+        {result.act1 ? (
+          <ul className="option-detail">
+            {result.act1.options.map((optionId) => {
+              const rewards = result.act1?.rewards.filter((reward) => reward.optionId === optionId) ?? [];
+              return (
+                <li key={optionId}>
+                  <span className="option-detail__title">{neowTitle(data, optionId)}</span>
+                  <span className="option-detail__id">{optionId}</span>
+                  {neowDescription(data, optionId) && (
+                    <span className="option-detail__desc">{neowDescription(data, optionId)}</span>
+                  )}
+                  {rewards.length > 0 && (
+                    <ul className="reward-detail">
+                      {rewards.map((reward, index) => (
+                        <li key={`${reward.type}-${reward.id}-${index}`}>
+                          {reward.group && <span className="reward-detail__group">{reward.group}：</span>}
+                          <span className="reward-detail__name">{rewardTitle(data, reward.type, reward.id)}</span>
+                          <span className="reward-detail__id">{reward.id}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="hint">本次结果未带第一幕明细</p>
+        )}
       </details>
 
       <details className="act-block" open>

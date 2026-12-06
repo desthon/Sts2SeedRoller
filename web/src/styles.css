@@ -1075,6 +1075,44 @@ select.input {
   color: var(--text-dim);
 }
 
+/* 涅奥选项下面挂的卡牌/药水明细 */
+.reward-detail {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0 0 0 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-left: 1px solid var(--border);
+}
+
+.reward-detail li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 0;
+}
+
+.reward-detail__group {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.reward-detail__name {
+  font-size: 11px;
+  color: var(--text);
+}
+
+.reward-detail__id {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text-mute);
+}
+
 .detail__matched {
   display: flex;
   flex-direction: column;

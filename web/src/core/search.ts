@@ -10,8 +10,8 @@
  *   2. signal.aborted 为 true 时应尽快返回：可以 resolve 已找到的结果，
  *      也可以 throw 一个 name === 'AbortError' 的错误，UI 两种都处理。
  *   3. matched 里放"人话"标签（中文），UI 直接渲染成结果行的标签，不再二次翻译。
- *   4. SeedResult 目前不含第一幕明细，UI 的种子详情里第一幕一栏会显示"接口未返回"。
- *      需要展示涅奥命中细节时，请在此文件里扩展 SeedResult（UI 已按可选字段读取）。
+ *   4. SeedResult.act1 带第一幕涅奥的三个选项和每项实际给出的卡牌/药水，
+ *      由 Worker 在命中后补算（热路径上不算，避免拖慢扫描）。
  */
 
 import { loadVersionData, type AncientInfo, type VersionData } from '../data/loader';
@@ -31,8 +31,24 @@ export interface SearchRequest {
   act3?: { ancient?: string; options: string[] };
 }
 
+/** 涅奥某个选项实际给出的东西 */
+export interface Act1Reward {
+  optionId: string;
+  type: 'card' | 'potion' | 'relic';
+  id: string;
+  /** 该项内部的分组，例如「卡包 1」「选项 2」 */
+  group?: string;
+}
+
+/** 第一幕：涅奥三选一，以及每一项的卡牌/药水明细 */
+export interface Act1Result {
+  options: string[];
+  rewards: Act1Reward[];
+}
+
 export interface SeedResult {
   seed: string;
+  act1?: Act1Result;
   act2Ancient?: string;
   act2Options?: string[];
   act3Ancient?: string;

@@ -29,9 +29,19 @@ export interface WorkerRequest {
   act3?: { ancient?: string; options: string[] };
 }
 
+export interface WorkerReward {
+  optionId: string;
+  type: 'card' | 'potion' | 'relic';
+  id: string;
+  group?: string;
+}
+
 export interface WorkerResult {
   seed: string;
   seedValue: number;
+  /** 第一幕：涅奥三个选项，以及每个选项实际给出的卡牌/药水 */
+  act1Options?: string[];
+  act1Rewards?: WorkerReward[];
   act2Ancient?: string;
   act2Options?: string[];
   act3Ancient?: string;
@@ -170,9 +180,27 @@ function evaluate(
     if (!checkAct(act3, req.act3, matched, { ancient: '第三幕先古之民', option: '第三幕选项' })) return undefined;
   }
 
+  // 没设涅奥条件也要把第一幕算出来，详情面板要用；
+  // 只在命中后补算，热路径上不增加开销
+  if (!neowOptions) {
+    neowOptions = generateNeowOptions(seedValue, req.version, req.players, true).optionIds;
+  }
+  const act1Rewards: WorkerReward[] = neowData
+    ? neowOptions.flatMap((optionId) =>
+        buildNeowRewards(optionId, neowData, {
+          runSeed: seedValue,
+          character: req.character,
+          playerCount: req.players,
+          ascensionLevel: req.ascension,
+        }).map((reward) => ({ optionId, type: reward.type, id: reward.id, group: reward.group })),
+      )
+    : [];
+
   return {
     seed: seedText,
     seedValue,
+    act1Options: neowOptions,
+    act1Rewards,
     act2Ancient: acts.find((a) => a.actNumber === 2)?.ancientId,
     act2Options: acts.find((a) => a.actNumber === 2)?.optionIds,
     act3Ancient: acts.find((a) => a.actNumber === 3)?.ancientId,
@@ -193,8 +221,8 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   const req = event.data;
   try {
     const world = await loadWorld(req.version, req.baseUrl);
-    const needNeowData = (req.neow?.cards.length ?? 0) > 0 || (req.neow?.potions.length ?? 0) > 0;
-    const neowData = needNeowData ? await loadNeowDataset(req.version, req.baseUrl) : undefined;
+    // 第一幕明细要用到卡池/药水池，命中详情里一直需要，直接常驻加载（有缓存）
+    const neowData = await loadNeowDataset(req.version, req.baseUrl);
     const results: WorkerResult[] = [];
     const start = req.startSeed && req.startSeed.trim().length > 0 ? normalizeSeed(req.startSeed) : randomSeedText();
     const total = Math.max(1, req.count);
