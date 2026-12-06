@@ -21,7 +21,7 @@ export interface AncientOption {
 export interface AncientInfo {
   id: string;
   nameZh: string;
-  /** 该古神可出现的幕；DARV 这类通用古神会同时出现在第二、三幕 */
+  /** 该先古之民可出现的幕；DARV 这类通用先古之民会同时出现在第二、三幕 */
   actNumbers: number[];
   shared: boolean;
   options: AncientOption[];
@@ -159,7 +159,7 @@ function buildAncients(
   for (const id of sharedAncients) {
     const key = id.toUpperCase();
     const set = actNumbersById.get(key) ?? new Set<number>();
-    // 参考实现把通用古神同时挂到第二、三幕（AncientDisplayCatalog.AddAncientIfPresent）
+    // 参考实现把通用先古之民同时挂到第二、三幕（AncientDisplayCatalog.AddAncientIfPresent）
     set.add(2);
     set.add(3);
     actNumbersById.set(key, set);
@@ -222,7 +222,7 @@ export function loadVersionData(version: string): Promise<VersionData> {
         fetchJsonOptional<LocalizationMap>(dataUrl(version, 'sts2/localization/zhs/potions.json')),
       ]);
 
-    // 古神选项：中文优先，缺失时回落英文
+    // 先古之民选项：中文优先，缺失时回落英文
     const optionById: Record<string, AncientOption> = {};
     const englishById = new Map<string, AncientOption>();
     for (const item of optionFileRaw?.options ?? []) {
@@ -250,14 +250,14 @@ export function loadVersionData(version: string): Promise<VersionData> {
     const sharedAncients = (actsFile.sharedAncients ?? []).map((s) => s.toUpperCase());
     const { ancients, act2, act3 } = buildAncients(actsFile, optionById, sharedAncients, warnings);
 
-    // 没被任何古神映射覆盖的选项 id（版本更新新增时会出现）
+    // 没被任何先古之民映射覆盖的选项 id（版本更新新增时会出现）
     const mappedIds = new Set<string>();
     for (const meta of Object.values(ANCIENTS)) {
       for (const id of meta.optionIds) mappedIds.add(id);
     }
     const unmapped = Object.keys(optionById).filter((id) => !mappedIds.has(id));
     if (unmapped.length > 0) {
-      warnings.push(`以下古神选项未归入任何古神，UI 不会展示：${unmapped.join(', ')}`);
+      warnings.push(`以下先古之民选项未归入任何先古之民，UI 不会展示：${unmapped.join(', ')}`);
     }
 
     const acts: ActInfo[] = (actsFile.acts ?? [])
@@ -284,14 +284,28 @@ export function loadVersionData(version: string): Promise<VersionData> {
         note: o.note ?? null,
       }));
 
-    const cards = locCards ? toCatalog(locCards) : [];
+    // 卡牌/药水名优先取 neow/options.json 内嵌的 cards/potions（所有版本都有），
+    // 缺失时回退到 localization 文件
+    const neowRaw = neowFile as unknown as {
+      cards?: { id: string; name: string }[];
+      potions?: { id: string; name: string }[];
+    };
+    const cards = neowRaw.cards?.length
+      ? neowRaw.cards.map((c) => ({ id: c.id, title: c.name }))
+      : locCards
+        ? toCatalog(locCards)
+        : [];
     const relics = locRelics ? toCatalog(locRelics) : [];
-    const potions = locPotions ? toCatalog(locPotions) : [];
+    const potions = neowRaw.potions?.length
+      ? neowRaw.potions.map((p) => ({ id: p.id, title: p.name }))
+      : locPotions
+        ? toCatalog(locPotions)
+        : [];
     const hasPotionData = potions.length > 0;
 
-    if (!locCards) warnings.push('缺少 cards.json，卡牌多选不可用');
+    if (!cards.length) warnings.push('缺少卡牌数据，卡牌多选不可用');
     if (!hasPotionData) {
-      warnings.push('缺少 sts2/localization/zhs/potions.json，药水多选不可用（该版本未提取药水本地化数据）');
+      warnings.push('缺少药水数据，药水多选不可用');
     }
 
     return {

@@ -1,7 +1,7 @@
 /**
  * 批量扫描 Worker。
  *
- * 扫描一个种子要跑完整条 RNG 链（遗物洗牌预热 + 三幕消耗 + 古神选项），
+ * 扫描一个种子要跑完整条 RNG 链（遗物洗牌预热 + 三幕消耗 + 先古之民选项），
  * 单线程几万次就会卡住 UI，所以放进 Worker。
  *
  * 种子文本 → 32 位数值用的是 SeedFormatter.ToUIntSeed（确定性哈希），
@@ -10,8 +10,9 @@
 
 import { deterministicHash } from '../core/engine/rng';
 import { generateNeowOptions } from '../core/engine/neow';
+import { buildNeowRewards, type NeowDataset } from '../core/engine/neowRewards';
 import { previewRun, type ActPreview } from '../core/engine/preview';
-import { loadWorld, type World } from '../core/engine/world';
+import { loadNeowDataset, loadWorld, type World } from '../core/engine/world';
 
 export interface WorkerRequest {
   version: string;
@@ -116,6 +117,7 @@ function checkAct(
 
 function evaluate(
   world: World,
+  neowData: NeowDataset | undefined,
   req: WorkerRequest,
   seedText: string,
 ): WorkerResult | undefined {
@@ -128,10 +130,32 @@ function evaluate(
     neowOptions = neow.optionIds;
     for (const relicId of req.neow?.relics ?? []) {
       if (!neow.optionIds.includes(relicId)) return undefined;
-      matched.push(`涅奥·${relicId}`);
+      matched.push(`涅奥·${neowData?.cardNames?.[relicId] ?? relicId}`);
     }
-    // 卡牌/药水条件需要 Neow 奖励明细，尚未接入
-    if ((req.neow?.cards.length ?? 0) > 0 || (req.neow?.potions.length ?? 0) > 0) return undefined;
+
+    const wantCards = req.neow?.cards ?? [];
+    const wantPotions = req.neow?.potions ?? [];
+    if (wantCards.length > 0 || wantPotions.length > 0) {
+      if (!neowData) return undefined;
+      // 三个选项各用独立 RNG 流，可以分别算明细后合并
+      const rewards = neow.optionIds.flatMap((optionId) =>
+        buildNeowRewards(optionId, neowData, {
+          runSeed: seedValue,
+          character: req.character,
+          playerCount: req.players,
+          ascensionLevel: req.ascension,
+        }),
+      );
+
+      for (const cardId of wantCards) {
+        if (!rewards.some((reward) => reward.type === 'card' && reward.id === cardId)) return undefined;
+        matched.push(`涅奥卡牌·${neowData.cardNames?.[cardId] ?? cardId}`);
+      }
+      for (const potionId of wantPotions) {
+        if (!rewards.some((reward) => reward.type === 'potion' && reward.id === potionId)) return undefined;
+        matched.push(`涅奥药水·${neowData.potionNames?.[potionId] ?? potionId}`);
+      }
+    }
   }
 
   let acts: ActPreview[] = [];
@@ -140,8 +164,8 @@ function evaluate(
     acts = preview.acts;
     const act2 = acts.find((act) => act.actNumber === 2);
     const act3 = acts.find((act) => act.actNumber === 3);
-    if (!checkAct(act2, req.act2, matched, { ancient: '第二幕古神', option: '第二幕选项' })) return undefined;
-    if (!checkAct(act3, req.act3, matched, { ancient: '第三幕古神', option: '第三幕选项' })) return undefined;
+    if (!checkAct(act2, req.act2, matched, { ancient: '第二幕先古之民', option: '第二幕选项' })) return undefined;
+    if (!checkAct(act3, req.act3, matched, { ancient: '第三幕先古之民', option: '第三幕选项' })) return undefined;
   }
 
   return {
@@ -167,6 +191,8 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   const req = event.data;
   try {
     const world = await loadWorld(req.version);
+    const needNeowData = (req.neow?.cards.length ?? 0) > 0 || (req.neow?.potions.length ?? 0) > 0;
+    const neowData = needNeowData ? await loadNeowDataset(req.version) : undefined;
     const results: WorkerResult[] = [];
     const start = req.startSeed && req.startSeed.trim().length > 0 ? normalizeSeed(req.startSeed) : randomSeedText();
     const total = Math.max(1, req.count);
@@ -174,7 +200,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
 
     for (let i = 0; i < total; i += 1) {
       const seedText = req.mode === 'random' ? randomSeedText() : advanceSeed(start, i);
-      const hit = evaluate(world, req, seedText);
+      const hit = evaluate(world, neowData, req, seedText);
       if (hit) {
         results.push(hit);
         (self as unknown as Worker).postMessage({ type: 'hit', hit } satisfies ScanMessage);

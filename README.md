@@ -2,7 +2,7 @@
 
 按条件批量搜《Slay the Spire 2》种子，纯静态前端，离线跑，不需要开游戏。
 
-核心场景：**第二幕古神是佩尔（PAEL），且佩尔给出「佩尔的增生组织」（PAELS_GROWTH）**——这个条件的命中率约 4.6%，扫 1000 个种子能出 45 个左右。
+核心场景：**第二幕先古之民是佩尔（PAEL），且佩尔给出「佩尔的增生组织」（PAELS_GROWTH）**——这个条件的命中率约 4.6%，扫 1000 个种子能出 45 个左右。
 
 ---
 
@@ -28,7 +28,7 @@ sts2-web/
 │   ├── src/core/engine/         算法层（TypeScript 移植）
 │   │   ├── rng.ts               .NET Random 兼容 PRNG + GrabBag
 │   │   ├── world.ts             读 acts.json，构建幕/遭遇/遗物池视图
-│   │   ├── preview.ts           古神链：预热 → 三幕消耗 → 古神 → 选项
+│   │   ├── preview.ts           先古之民链：预热 → 三幕消耗 → 先古之民 → 选项
 │   │   └── neow.ts              涅奥三选一
 │   ├── src/workers/scan.worker.ts   批量扫描 Worker
 │   ├── src/core/searchEngine.ts     Worker 封装
@@ -59,7 +59,7 @@ cd src-ref && dotnet run --project src/DataExtractor -c Release -- \
   --output-root ../extract-root/data/0.114.0
 ```
 
-`0.114.0` 的实测结果：第二幕古神池 `[OROBAS, PAEL, TEZCATARA]`，佩尔选项池 72 项中 `PAELS_GROWTH` 位于第 38 位，与 0.107.1 的顺序完全一致。
+`0.114.0` 的实测结果：第二幕先古之民池 `[OROBAS, PAEL, TEZCATARA]`，佩尔选项池 72 项中 `PAELS_GROWTH` 位于第 38 位，与 0.107.1 的顺序完全一致。
 
 ---
 
@@ -70,17 +70,19 @@ RNG 是逐值对拍的，不是"看起来对"：
 | 验证项 | 方法 | 结果 |
 |---|---|---|
 | PRNG | `new Random(seed).Next()` / `Next(100)` / `NextDouble()` 前 5-8 个值，5 个种子 | 全部一致 |
-| 古神链 | 种子 12345、1000–1011 共 13 个，与 C# `SeedCli --include-all-acts` 对拍 | 二/三幕古神与选项全部一致 |
-| DARV / TANX 选项 | 种子 1003、1007（共享古神 + 洗牌型选项） | 逐项一致 |
+| 先古之民链 | 种子 12345、1000–1011 共 13 个，与 C# `SeedCli --include-all-acts` 对拍 | 二/三幕先古之民与选项全部一致 |
+| DARV / TANX 选项 | 种子 1003、1007（共享先古之民 + 洗牌型选项） | 逐项一致 |
 | 涅奥 | 种子 12345、1000–1004，正负选项对拍 | 全部一致 |
-| 种子文本链路 | `ABCDEFGHIJ` → uint 3108649039 → 完整预测，与 C# 同值对拍 | 涅奥/古神/选项全部一致 |
+| 种子文本链路 | `ABCDEFGHIJ` → uint 3108649039 → 完整预测，与 C# 同值对拍 | 涅奥/先古之民/选项全部一致 |
+| 涅奥卡牌/药水奖励 | 种子 1005–1030，逐选项对比 `RollCards` / `RollPotions` 的产出 | 25 项全等，0 失败 |
+| OROBAS 条件插入 | 种子 1000、1009（`PRISMATIC_GEM` / `SEA_GLASS` 分支） | 逐项一致 |
 | 统计分布 | 扫 2000 个种子，统计「第二幕佩尔 + 增生组织」命中率 | 4.55%，理论 1/3 × 1/7 = 4.76% |
 
 关键实现细节（踩过的坑）：
 
 - 游戏用的是 `new System.Random(int seed)`，在 .NET 6+ 走 **Net5CompatSeedImpl**（55 元素减法发生器），不是 xoshiro256**
 - `Next(max)` 走的是 `Sample() * max`（截断），不是取模
-- 古神选项的 RNG 种子是 `runSeed + PlayerNetId(1)`，再叠 `salt = 古神 id`
+- 先古之民选项的 RNG 种子是 `runSeed + PlayerNetId(1)`，再叠 `salt = 先古之民 id`
 - 佩尔的第二选项池是 `[WING, CLAW, TOOTH] × 2 + [GROWTH]`，增生组织固定在第 7 位，所以概率是 1/7
 - 遗物洗牌预热：先洗共享袋（全稀有度），再为每个玩家洗个人袋（仅 Common/Uncommon/Rare/Shop）
 
@@ -96,11 +98,9 @@ RNG 是逐值对拍的，不是"看起来对"：
 
 ## 已知限制
 
-1. **涅奥的卡牌/药水条件未接入**。遗物条件可用（选项 id 直接匹配）。卡牌/药水需要移植 `NeowRewardPreviewer` 的 `RollCards`（稀有度权重 + scarcity + 多玩家）和角色卡池数据，工作量大，当前版本未做。
-2. **OROBAS 第一选项池的 `PRISMATIC_GEM` / `SEA_GLASS` 条件插入未实现**。这两个只在特定角色/解锁条件下进入池子，当前按基础 3 项池计算，个别种子会有偏差。
-3. **多人模式**只做了 `roomCount - 1` 的近似，团队角色组合未完整处理。
-
-第 2 条影响的种子占比小，但如果你要精确到 OROBAS 的第一选项，需要补这一块。
+1. **多人模式**只做了 `roomCount - 1` 的近似，团队角色组合未完整处理。
+2. **涅奥的变形类选项**（`LEAFY_POULTICE` / `NEW_LEAF`）不算变换后的具体卡牌——变换走 `transformations` 独立 RNG 流，还需要变形规则表。
+3. **遗物型奖励**（`LARGE_CAPSULE` 的随机遗物、`NEOWS_BONES`）只算了其中的卡牌部分，遗物抓取袋状态未复现。
 
 ---
 
@@ -108,4 +108,4 @@ RNG 是逐值对拍的，不是"看起来对"：
 
 已打包 `0.114.0`、`0.107.1`、`0.106.1`、`0.105.1`、`0.103.2`、`0.99.1`。
 
-涅奥规则分三档：`< 0.103.2` 用基础池，`>= 0.103.2` 用新版池，`>= 0.106.1` 再换一次（SCROLL_BOXES 进正面池、SILKEN_TRESS 进负面池）。古神池在 0.107.1 → 0.114.0 之间顺序未变。
+涅奥规则分三档：`< 0.103.2` 用基础池，`>= 0.103.2` 用新版池，`>= 0.106.1` 再换一次（SCROLL_BOXES 进正面池、SILKEN_TRESS 进负面池）。先古之民池在 0.107.1 → 0.114.0 之间顺序未变。

@@ -9,6 +9,8 @@
  *   boss    = roomType === 'Boss'
  */
 
+import type { NeowDataset } from './neowRewards';
+
 export type RelicRarity = 'Common' | 'Uncommon' | 'Rare' | 'Shop' | 'Ancient' | 'Event' | 'Starter' | 'None';
 
 export interface EncounterMeta {
@@ -135,3 +137,43 @@ export function loadWorld(version: string): Promise<World> {
 
 /** 已打包进 public/data 的版本列表由 manifest 提供，这里只做兜底排序用 */
 export const KNOWN_VERSIONS = ['0.114.0', '0.107.1', '0.106.1', '0.105.1', '0.103.2', '0.99.1'] as const;
+
+/* ------------------------------------------------------------------ */
+/* 涅奥奖励数据：卡池 / 卡牌稀有度 / 药水池                             */
+/* ------------------------------------------------------------------ */
+
+const neowCache = new Map<string, Promise<NeowDataset>>();
+
+/**
+ * 加载 neow/options.json 里除选项列表之外的奖励数据。
+ * 卡牌与药水条件靠这些池子和稀有度表才能算出具体给了哪张牌。
+ */
+export function loadNeowDataset(version: string): Promise<NeowDataset> {
+  const hit = neowCache.get(version);
+  if (hit) return hit;
+
+  const task = (async () => {
+    const url = `${import.meta.env.BASE_URL}data/${version}/neow/options.json`;
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`无法加载 ${version} 的 neow/options.json（HTTP ${response.status}）`);
+    }
+    const raw = (await response.json()) as Partial<NeowDataset> & {
+      cards?: { id: string; name: string }[];
+      potions?: { id: string; name: string }[];
+    };
+    return {
+      cardPools: raw.cardPools ?? {},
+      colorlessCardPool: raw.colorlessCardPool ?? [],
+      potionPools: raw.potionPools ?? {},
+      sharedPotionPool: raw.sharedPotionPool ?? [],
+      cardMetadata: raw.cardMetadata ?? [],
+      potionMetadata: raw.potionMetadata ?? [],
+      cardNames: Object.fromEntries((raw.cards ?? []).map((c) => [c.id, c.name])),
+      potionNames: Object.fromEntries((raw.potions ?? []).map((p) => [p.id, p.name])),
+    } satisfies NeowDataset;
+  })();
+
+  neowCache.set(version, task);
+  return task;
+}

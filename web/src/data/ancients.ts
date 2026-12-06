@@ -1,14 +1,14 @@
 /**
- * 古神静态目录。
+ * 先古之民静态目录。
  *
  * 为什么是静态常量而不是从 JSON 读：
  *   `data/<version>/ancients/options.json` 只给出 72 个选项的扁平列表，
- *   没有任何字段说明某个选项属于哪个古神；`acts.json` 只给出每一幕的古神 id 列表。
- *   古神 → 选项的归属关系在参考实现里也是硬编码的
+ *   没有任何字段说明某个选项属于哪个先古之民；`acts.json` 只给出每一幕的先古之民 id 列表。
+ *   先古之民 → 选项的归属关系在参考实现里也是硬编码的
  *   （src-ref/src/SeedUi/ViewModels/AncientDisplayCatalog.cs -> BuildDefinitions()），
  *   这里照抄同一份映射，保证与 C# 版一致。
  *
- * 维护提醒：游戏新增古神/选项时，options.json 会出现映射表里没有的 id。
+ * 维护提醒：游戏新增先古之民/选项时，options.json 会出现映射表里没有的 id。
  * loader 会把这类 id 收集成 unmappedOptions 警告，UI 会显示出来，不会静默丢弃。
  */
 

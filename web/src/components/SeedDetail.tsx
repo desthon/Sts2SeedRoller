@@ -98,14 +98,14 @@ export function SeedDetail({ result, config, data, onClose }: SeedDetailProps) {
           <span className="act-block__value">接口未返回明细</span>
         </summary>
         <p className="hint">
-          SeedResult 目前只包含第二、三幕的古神明细。需要展示涅奥遗物/卡牌/药水的命中结果时，
+          SeedResult 目前只包含第二、三幕的先古之民明细。需要展示涅奥遗物/卡牌/药水的命中结果时，
           在 src/core/search.ts 的 SeedResult 上补 act1 字段，本面板会随之显示。
         </p>
       </details>
 
       <details className="act-block" open>
         <summary>
-          <span className="act-block__label">第二幕 · 古神</span>
+          <span className="act-block__label">第二幕 · 先古之民</span>
           <span className="act-block__value">
             {result.act2Ancient ? getAncientName(result.act2Ancient) : '未返回'}
           </span>
@@ -127,7 +127,7 @@ export function SeedDetail({ result, config, data, onClose }: SeedDetailProps) {
 
       <details className="act-block" open>
         <summary>
-          <span className="act-block__label">第三幕 · 古神</span>
+          <span className="act-block__label">第三幕 · 先古之民</span>
           <span className="act-block__value">
             {result.act3Ancient ? getAncientName(result.act3Ancient) : '未返回'}
           </span>

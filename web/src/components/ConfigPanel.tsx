@@ -88,7 +88,7 @@ export function ConfigPanel({
         {data && (
           <div className="data-stats">
             <span>涅奥选项 {data.stats.neowOptionCount}</span>
-            <span>古神选项 {data.stats.ancientOptionCount}</span>
+            <span>先古之民选项 {data.stats.ancientOptionCount}</span>
             <span>卡牌 {data.stats.cardCount}</span>
             <span className={data.hasPotionData ? '' : 'is-warn'}>
               药水 {data.hasPotionData ? data.stats.potionCount : '缺失'}
@@ -268,7 +268,7 @@ export function ConfigPanel({
       </GroupCard>
 
       <AncientGroup
-        title="第二幕 · 古神"
+        title="第二幕 · 先古之民"
         ancients={act2}
         ancient={filter.act2Ancient}
         options={filter.act2Options}
@@ -279,7 +279,7 @@ export function ConfigPanel({
       />
 
       <AncientGroup
-        title="第三幕 · 古神"
+        title="第三幕 · 先古之民"
         ancients={act3}
         ancient={filter.act3Ancient}
         options={filter.act3Options}
@@ -326,9 +326,9 @@ function AncientGroup({
   disabled,
 }: AncientGroupProps) {
   return (
-    <GroupCard title={title} subtitle="古神单选 + 选项多选" badge={(ancient ? 1 : 0) + options.length}>
+    <GroupCard title={title} subtitle="先古之民单选 + 选项多选" badge={(ancient ? 1 : 0) + options.length}>
       <div className="field">
-        <span className="field__label">古神</span>
+        <span className="field__label">先古之民</span>
         <div className="radio-chips">
           <button
             type="button"
@@ -355,7 +355,7 @@ function AncientGroup({
 
       {ancient ? (
         <MultiSelect
-          label="该古神的选项"
+          label="该先古之民的选项"
           items={optionItems.map((option) => ({
             id: option.id,
             title: option.title,
@@ -367,7 +367,7 @@ function AncientGroup({
           searchPlaceholder="搜索选项…"
         />
       ) : (
-        <p className="hint">选择古神后可筛选它的选项</p>
+        <p className="hint">选择先古之民后可筛选它的选项</p>
       )}
     </GroupCard>
   );

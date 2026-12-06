@@ -98,8 +98,8 @@ export function ResultsPanel({
             <tr>
               <th>种子</th>
               <th>角色</th>
-              <th>第二幕古神</th>
-              <th>第三幕古神</th>
+              <th>第二幕先古之民</th>
+              <th>第三幕先古之民</th>
               <th>命中条件</th>
             </tr>
           </thead>

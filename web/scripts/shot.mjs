@@ -136,7 +136,7 @@ try {
   console.log('[metrics 0.114.0]', JSON.stringify(metrics));
   await cdp.shot(join(OUT_DIR, '01-idle-0.114.0-1280x800.png'));
 
-  // 2) 选第二幕古神 = 佩尔，看选项过滤
+  // 2) 选第二幕先古之民 = 佩尔，看选项过滤
   await cdp.evaluate(`(() => {
     const chip = [...document.querySelectorAll('.radio-chip')].find((el) => el.textContent.trim().startsWith('佩尔'));
     if (!chip) throw new Error('找不到佩尔按钮');
@@ -145,7 +145,7 @@ try {
   await sleep(250);
   const pailState = await cdp.evaluate(`(() => {
     const groups = [...document.querySelectorAll('.group-card')];
-    const act2 = groups.find((g) => g.textContent.includes('第二幕 · 古神'));
+    const act2 = groups.find((g) => g.textContent.includes('第二幕 · 先古之民'));
     const titles = [...act2.querySelectorAll('.option-row__title')].map((el) => el.textContent.trim());
     return { optionCount: titles.length, titles };
   })()`);

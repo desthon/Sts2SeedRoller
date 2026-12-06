@@ -108,6 +108,11 @@ export class GameRng {
     return this.sample();
   }
 
+  /** 对应 C# 的 NextFloat：先取 double 再截成单精度 */
+  nextFloat(): number {
+    return Math.fround(this.nextDouble());
+  }
+
   nextBool(): boolean {
     this.counter += 1;
     return Math.trunc(this.sample() * 2) === 0;

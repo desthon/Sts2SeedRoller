@@ -140,13 +140,13 @@ function buildMatchedLabels(req: SearchRequest, data: VersionData): string[] {
   }
 
   if (req.act2?.ancient) {
-    labels.push(`第二幕古神·${getAncientName(req.act2.ancient)}`);
+    labels.push(`第二幕先古之民·${getAncientName(req.act2.ancient)}`);
   }
   for (const optionId of req.act2?.options ?? []) {
     labels.push(`第二幕选项·${optionLabel(data, optionId)}`);
   }
   if (req.act3?.ancient) {
-    labels.push(`第三幕古神·${getAncientName(req.act3.ancient)}`);
+    labels.push(`第三幕先古之民·${getAncientName(req.act3.ancient)}`);
   }
   for (const optionId of req.act3?.options ?? []) {
     labels.push(`第三幕选项·${optionLabel(data, optionId)}`);

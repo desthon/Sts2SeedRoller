@@ -1,20 +1,20 @@
 /**
- * 单种子预览：遗物洗牌预热 → 逐幕消耗 RNG → 古神 → 古神选项。
+ * 单种子预览：遗物洗牌预热 → 逐幕消耗 RNG → 先古之民 → 先古之民选项。
  *
  * 逐行对应 C# 侧：
  *   Sts2RelicShufflePrimer.Prime
  *   Sts2RunSimulator.Analyze / ConsumeAct
- *   Sts2RunPreviewer 的古神段落（eventRng = seed + PlayerNetId, salt = 古神 id）
- *   AncientEventLogic 各古神的选项池
+ *   Sts2RunPreviewer 的先古之民段落（eventRng = seed + PlayerNetId, salt = 先古之民 id）
+ *   AncientEventLogic 各先古之民的选项池
  *
  * 已与参考实现（SeedCli --include-all-acts）对拍：种子 12345、1000-1011 共 13 个，
- * 第二/三幕古神与选项完全一致。
+ * 第二/三幕先古之民与选项完全一致。
  */
 
 import { GameRng, GrabBag } from './rng';
 import type { ActBlueprint, World } from './world';
 
-/** 玩家的网络 id，游戏里房主固定为 1；它参与古神选项 RNG 的种子计算 */
+/** 玩家的网络 id，游戏里房主固定为 1；它参与先古之民选项 RNG 的种子计算 */
 export const DEFAULT_PLAYER_NET_ID = 1;
 
 const TRACKED_RARITIES = new Set(['Common', 'Uncommon', 'Rare', 'Shop']);
@@ -99,7 +99,7 @@ function addWithoutRepeatingTags<T extends { tags: string[] }>(
   if (drawn) target.push(drawn);
 }
 
-/** 共享古神分配：先把池洗一遍，再逐幕抽 0..pool.Count 个 */
+/** 共享先古之民分配：先把池洗一遍，再逐幕抽 0..pool.Count 个 */
 function assignSharedAncients(rng: GameRng, acts: ActBlueprint[], sharedAncients: readonly string[]): Map<number, string[]> {
   const assignments = new Map<number, string[]>();
   const pool = [...sharedAncients];
@@ -114,7 +114,7 @@ function assignSharedAncients(rng: GameRng, acts: ActBlueprint[], sharedAncients
   return assignments;
 }
 
-/** 一幕的完整 RNG 消耗顺序：事件 → 普通遭遇 → 精英 → Boss → 古神 */
+/** 一幕的完整 RNG 消耗顺序：事件 → 普通遭遇 → 精英 → Boss → 先古之民 */
 function consumeAct(
   act: ActBlueprint,
   rng: GameRng,
@@ -155,7 +155,7 @@ function consumeAct(
   // 4. Boss
   rng.nextItem(act.boss);
 
-  // 5. 古神
+  // 5. 先古之民
   const available = [...act.ancientIds, ...sharedForAct];
   const ancientId = rng.nextItem(available) ?? available[0] ?? '';
   return { ancientId };
@@ -164,8 +164,11 @@ function consumeAct(
 type EncounterLike = { id: string; tags: string[] };
 
 /* ------------------------------------------------------------------ */
-/* 古神选项池（硬编码，与 AncientEventLogic 各子类一一对应）            */
+/* 先古之民选项池（硬编码，与 AncientEventLogic 各子类一一对应）            */
 /* ------------------------------------------------------------------ */
+
+/** 五个可选角色，用于 OROBAS 的「另一个角色」抽取 */
+const ALL_CHARACTERS = ['Ironclad', 'Silent', 'Defect', 'Necrobinder', 'Regent'];
 
 const OROBAS_POOL1 = ['ELECTRIC_SHRYMP', 'GLASS_EYE', 'SAND_CASTLE'];
 const OROBAS_POOL2 = ['ALCHEMICAL_COFFER', 'DRIFTWOOD', 'RADIANT_PEARL'];
@@ -234,8 +237,8 @@ const DARV_SETS: { actIndex: number | null; relics: string[] }[] = [
   { actIndex: 2, relics: ['PHILOSOPHERS_STONE', 'VELVET_CHOKER'] },
 ];
 
-/** 生成某位古神的三个选项。未知古神返回空数组。 */
-export function generateAncientOptions(ancientId: string, rng: GameRng, actIndex = 1): string[] {
+/** 生成某位先古之民的三个选项。未知先古之民返回空数组。 */
+export function generateAncientOptions(ancientId: string, rng: GameRng, actIndex = 1, character = 'Ironclad'): string[] {
   switch (ancientId.toUpperCase()) {
     case 'DARV': {
       const pool: string[] = [];
@@ -250,9 +253,19 @@ export function generateAncientOptions(ancientId: string, rng: GameRng, actIndex
       }
       return [pool[0] as string, pool[1] as string, pool[2] as string];
     }
-    case 'OROBAS':
-      // 池 1 还会按条件插入 PRISMATIC_GEM / SEA_GLASS，无角色上下文时按基础池处理
-      return pickThreeFromPools(rng, OROBAS_POOL1, OROBAS_POOL2, OROBAS_POOL3);
+    case 'OROBAS': {
+      // 池 1 会插入 PRISMATIC_GEM / SEA_GLASS 之一：先为「另一个角色」消耗一次 NextItem，
+      // 再按 1/3 概率二选一。那个角色只用于选项备注，但 RNG 消耗必须复现。
+      const others = ALL_CHARACTERS.filter((c) => c !== character);
+      if (others.length > 0) rng.nextItem(others);
+      const special = rng.nextFloat() < 1 / 3 ? 'PRISMATIC_GEM' : 'SEA_GLASS';
+      const pool1 = [...OROBAS_POOL1, special];
+      return [
+        pool1[rng.nextInt(pool1.length)] as string,
+        OROBAS_POOL2[rng.nextInt(OROBAS_POOL2.length)] as string,
+        OROBAS_POOL3[rng.nextInt(OROBAS_POOL3.length)] as string,
+      ];
+    }
     case 'PAEL':
       return pickThreeFromPools(rng, PAEL_POOL1, PAEL_POOL2, PAEL_POOL3);
     case 'TEZCATARA':
@@ -279,7 +292,7 @@ export function generateAncientOptions(ancientId: string, rng: GameRng, actIndex
 }
 
 /**
- * 完整预览一个种子：返回第二、三幕的古神与选项。
+ * 完整预览一个种子：返回第二、三幕的先古之民与选项。
  * seedValue 是种子的 32 位数值（由 SeedFormatter.ToUIntSeed 得到）。
  */
 export function previewRun(
@@ -306,7 +319,7 @@ export function previewRun(
       actNumber: act.number,
       actName: act.name,
       ancientId,
-      optionIds: generateAncientOptions(ancientId, eventRng, act.number - 1),
+      optionIds: generateAncientOptions(ancientId, eventRng, act.number - 1, character),
     });
   });
 
