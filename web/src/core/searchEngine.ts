@@ -75,7 +75,11 @@ export function searchSeeds(
         results.push({
           seed: msg.hit.seed,
           act1: msg.hit.act1Options
-            ? { options: msg.hit.act1Options, rewards: msg.hit.act1Rewards ?? [] }
+            ? {
+                options: msg.hit.act1Options,
+                rewards: msg.hit.act1Rewards ?? [],
+                matchedOptions: msg.hit.act1MatchedOptions ?? [],
+              }
             : undefined,
           act2Ancient: msg.hit.act2Ancient,
           act2Options: msg.hit.act2Options,

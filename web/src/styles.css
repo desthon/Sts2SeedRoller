@@ -1113,6 +1113,33 @@ select.input {
   color: var(--text-mute);
 }
 
+/* 命中高亮：选项整条提亮，具体奖励行再单独标一次 */
+.option-detail li.is-matched {
+  border-left-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.reward-detail li.is-matched .reward-detail__name {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.reward-detail li.is-matched .reward-detail__id {
+  color: var(--accent);
+}
+
+.match-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 5px;
+  font-size: 10px;
+  line-height: 15px;
+  border-radius: 3px;
+  background: var(--accent);
+  color: #fff;
+  vertical-align: middle;
+}
+
 .detail__matched {
   display: flex;
   flex-direction: column;

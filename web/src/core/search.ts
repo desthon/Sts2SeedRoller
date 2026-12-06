@@ -38,12 +38,16 @@ export interface Act1Reward {
   id: string;
   /** 该项内部的分组，例如「卡包 1」「选项 2」 */
   group?: string;
+  /** 这条是否命中了用户设的筛选条件 */
+  matched?: boolean;
 }
 
 /** 第一幕：涅奥三选一，以及每一项的卡牌/药水明细 */
 export interface Act1Result {
   options: string[];
   rewards: Act1Reward[];
+  /** 因遗物条件直接命中的选项 id */
+  matchedOptions?: string[];
 }
 
 export interface SeedResult {

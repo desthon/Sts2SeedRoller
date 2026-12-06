@@ -122,9 +122,13 @@ export function SeedDetail({ result, config, data, onClose }: SeedDetailProps) {
           <ul className="option-detail">
             {result.act1.options.map((optionId) => {
               const rewards = result.act1?.rewards.filter((reward) => reward.optionId === optionId) ?? [];
+              const optionMatched = result.act1?.matchedOptions?.includes(optionId) ?? false;
               return (
-                <li key={optionId}>
-                  <span className="option-detail__title">{neowTitle(data, optionId)}</span>
+                <li key={optionId} className={optionMatched ? 'is-matched' : undefined}>
+                  <span className="option-detail__title">
+                    {neowTitle(data, optionId)}
+                    {optionMatched && <span className="match-badge">命中</span>}
+                  </span>
                   <span className="option-detail__id">{optionId}</span>
                   {neowDescription(data, optionId) && (
                     <span className="option-detail__desc">{neowDescription(data, optionId)}</span>
@@ -132,7 +136,10 @@ export function SeedDetail({ result, config, data, onClose }: SeedDetailProps) {
                   {rewards.length > 0 && (
                     <ul className="reward-detail">
                       {rewards.map((reward, index) => (
-                        <li key={`${reward.type}-${reward.id}-${index}`}>
+                        <li
+                          key={`${reward.type}-${reward.id}-${index}`}
+                          className={reward.matched ? 'is-matched' : undefined}
+                        >
                           {reward.group && <span className="reward-detail__group">{reward.group}：</span>}
                           <span className="reward-detail__name">{rewardTitle(data, reward.type, reward.id)}</span>
                           <span className="reward-detail__id">{reward.id}</span>

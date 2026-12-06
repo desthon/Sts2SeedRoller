@@ -34,6 +34,7 @@ export interface WorkerReward {
   type: 'card' | 'potion' | 'relic';
   id: string;
   group?: string;
+  matched?: boolean;
 }
 
 export interface WorkerResult {
@@ -42,6 +43,7 @@ export interface WorkerResult {
   /** 第一幕：涅奥三个选项，以及每个选项实际给出的卡牌/药水 */
   act1Options?: string[];
   act1Rewards?: WorkerReward[];
+  act1MatchedOptions?: string[];
   act2Ancient?: string;
   act2Options?: string[];
   act3Ancient?: string;
@@ -185,6 +187,8 @@ function evaluate(
   if (!neowOptions) {
     neowOptions = generateNeowOptions(seedValue, req.version, req.players, true).optionIds;
   }
+  const matchedCardIds = new Set(req.neow?.cards ?? []);
+  const matchedPotionIds = new Set(req.neow?.potions ?? []);
   const act1Rewards: WorkerReward[] = neowData
     ? neowOptions.flatMap((optionId) =>
         buildNeowRewards(optionId, neowData, {
@@ -192,15 +196,34 @@ function evaluate(
           character: req.character,
           playerCount: req.players,
           ascensionLevel: req.ascension,
-        }).map((reward) => ({ optionId, type: reward.type, id: reward.id, group: reward.group })),
+        }).map((reward) => ({
+          optionId,
+          type: reward.type,
+          id: reward.id,
+          group: reward.group,
+          matched:
+            reward.type === 'card'
+              ? matchedCardIds.has(reward.id)
+              : reward.type === 'potion'
+                ? matchedPotionIds.has(reward.id)
+                : false,
+        })),
       )
     : [];
+  // 遗物条件命中的是选项本身，卡牌/药水命中则连带把所在选项点亮
+  const act1MatchedOptions = [
+    ...new Set([
+      ...(req.neow?.relics ?? []).filter((id) => neowOptions?.includes(id)),
+      ...act1Rewards.filter((reward) => reward.matched).map((reward) => reward.optionId),
+    ]),
+  ];
 
   return {
     seed: seedText,
     seedValue,
     act1Options: neowOptions,
     act1Rewards,
+    act1MatchedOptions,
     act2Ancient: acts.find((a) => a.actNumber === 2)?.ancientId,
     act2Options: acts.find((a) => a.actNumber === 2)?.optionIds,
     act3Ancient: acts.find((a) => a.actNumber === 3)?.ancientId,
