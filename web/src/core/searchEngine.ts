@@ -7,8 +7,23 @@
 import type { SearchRequest, SeedResult } from './search';
 import type { ScanMessage, WorkerRequest } from '../workers/scan.worker';
 
+/**
+ * 数据根目录的绝对 URL。
+ * 构建时 BASE_URL 是 './'，主线程相对 document 解析没问题；
+ * 但 Worker 里的相对基准是 /assets/scan.worker-*.js，必须先把绝对地址算好传进去。
+ */
+function resolveDataBase(): string {
+  const raw = import.meta.env.BASE_URL;
+  try {
+    return new URL(raw, document.baseURI).href;
+  } catch {
+    return raw;
+  }
+}
+
 function toWorkerRequest(req: SearchRequest): WorkerRequest {
   return {
+    baseUrl: resolveDataBase(),
     version: req.version,
     character: req.character,
     ascension: req.ascension,

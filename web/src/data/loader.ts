@@ -6,6 +6,7 @@
  */
 
 import { ANCIENTS } from './ancients';
+import { cleanDescription } from './text';
 
 export interface CatalogItem {
   id: string;
@@ -230,7 +231,7 @@ export function loadVersionData(version: string): Promise<VersionData> {
       englishById.set(item.id.toUpperCase(), {
         id: item.id.toUpperCase(),
         title: item.title ?? item.id,
-        description: item.description ?? '',
+        description: cleanDescription(item.description),
       });
     }
     for (const item of optionFileZhs?.options ?? []) {
@@ -240,7 +241,7 @@ export function loadVersionData(version: string): Promise<VersionData> {
       optionById[id] = {
         id,
         title: item.title ?? fallback?.title ?? id,
-        description: item.description ?? fallback?.description ?? '',
+        description: cleanDescription(item.description ?? fallback?.description),
       };
     }
     for (const [id, value] of englishById) {
@@ -280,7 +281,7 @@ export function loadVersionData(version: string): Promise<VersionData> {
         relicId: (o.relic_id ?? o.id ?? '').toUpperCase(),
         kind: o.kind ?? '',
         title: o.title ?? (o.id as string),
-        description: o.description ?? '',
+        description: cleanDescription(o.description),
         note: o.note ?? null,
       }));
 

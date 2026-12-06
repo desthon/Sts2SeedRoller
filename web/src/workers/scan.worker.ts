@@ -15,6 +15,8 @@ import { previewRun, type ActPreview } from '../core/engine/preview';
 import { loadNeowDataset, loadWorld, type World } from '../core/engine/world';
 
 export interface WorkerRequest {
+  /** 站点数据根目录的绝对 URL，由主线程算好传入（Worker 里拿不到 document） */
+  baseUrl?: string;
   version: string;
   character: string;
   ascension: number;
@@ -190,9 +192,9 @@ export interface ScanMessage {
 self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   const req = event.data;
   try {
-    const world = await loadWorld(req.version);
+    const world = await loadWorld(req.version, req.baseUrl);
     const needNeowData = (req.neow?.cards.length ?? 0) > 0 || (req.neow?.potions.length ?? 0) > 0;
-    const neowData = needNeowData ? await loadNeowDataset(req.version) : undefined;
+    const neowData = needNeowData ? await loadNeowDataset(req.version, req.baseUrl) : undefined;
     const results: WorkerResult[] = [];
     const start = req.startSeed && req.startSeed.trim().length > 0 ? normalizeSeed(req.startSeed) : randomSeedText();
     const total = Math.max(1, req.count);

@@ -117,12 +117,15 @@ function buildWorld(version: string, raw: RawActsFile): World {
   };
 }
 
-export function loadWorld(version: string): Promise<World> {
-  const hit = cache.get(version);
+export function loadWorld(version: string, baseUrl?: string): Promise<World> {
+  const key = `${baseUrl ?? import.meta.env.BASE_URL}::${version}`;
+  const hit = cache.get(key);
   if (hit) return hit;
 
   const task = (async () => {
-    const url = `${import.meta.env.BASE_URL}data/${version}/sts2/acts.json`;
+    // baseUrl 由主线程传入绝对地址；Worker 里 import.meta.env.BASE_URL 是 './'，
+    // 相对的是 worker 脚本自身（/assets/），直接用会 404
+    const url = `${baseUrl ?? import.meta.env.BASE_URL}data/${version}/sts2/acts.json`;
     const response = await fetch(url);
     if (!response.ok) {
       throw new Error(`无法加载 ${version} 的 acts.json（HTTP ${response.status}）`);
@@ -131,7 +134,7 @@ export function loadWorld(version: string): Promise<World> {
     return buildWorld(version, raw);
   })();
 
-  cache.set(version, task);
+  cache.set(key, task);
   return task;
 }
 
@@ -148,12 +151,13 @@ const neowCache = new Map<string, Promise<NeowDataset>>();
  * 加载 neow/options.json 里除选项列表之外的奖励数据。
  * 卡牌与药水条件靠这些池子和稀有度表才能算出具体给了哪张牌。
  */
-export function loadNeowDataset(version: string): Promise<NeowDataset> {
-  const hit = neowCache.get(version);
+export function loadNeowDataset(version: string, baseUrl?: string): Promise<NeowDataset> {
+  const key = `${baseUrl ?? import.meta.env.BASE_URL}::${version}`;
+  const hit = neowCache.get(key);
   if (hit) return hit;
 
   const task = (async () => {
-    const url = `${import.meta.env.BASE_URL}data/${version}/neow/options.json`;
+    const url = `${baseUrl ?? import.meta.env.BASE_URL}data/${version}/neow/options.json`;
     const response = await fetch(url);
     if (!response.ok) {
       throw new Error(`无法加载 ${version} 的 neow/options.json（HTTP ${response.status}）`);
@@ -174,6 +178,6 @@ export function loadNeowDataset(version: string): Promise<NeowDataset> {
     } satisfies NeowDataset;
   })();
 
-  neowCache.set(version, task);
+  neowCache.set(key, task);
   return task;
 }
