@@ -73,12 +73,19 @@ const V01061_POSITIVE = [
   'WINGED_BOOTS',
 ];
 
+/**
+ * 0.106.1 起的负面池，顺序照 Neow.cs 的 CurseOptions（顺序即 NextItem 的索引，不能重排）：
+ * CursedPearl, DowsingRod, HeftyTablet, LargeCapsule, LeafyPoultice,
+ * NeowsBones, NeowsSacrifice, PrecariousShears, SilkenTress, SilverCrucible
+ */
 const V01061_NEGATIVE = [
   'CURSED_PEARL',
+  'DOWSING_ROD',
   'HEFTY_TABLET',
   'LARGE_CAPSULE',
   'LEAFY_POULTICE',
   'NEOWS_BONES',
+  'NEOWS_SACRIFICE',
   'PRECARIOUS_SHEARS',
   'SILKEN_TRESS',
   'SILVER_CRUCIBLE',
@@ -157,6 +164,10 @@ export function generateNeowOptions(
     if (negativeId === 'HEFTY_TABLET') positivePool = positivePool.filter((id) => id !== 'ARCANE_SCROLL');
     if (negativeId === 'LEAFY_POULTICE') positivePool = positivePool.filter((id) => id !== 'NEW_LEAF');
     if (negativeId === 'PRECARIOUS_SHEARS') positivePool = positivePool.filter((id) => id !== 'PRECISE_SCISSORS');
+    // 涅奥的牺牲会同时吃掉药瓶皮套和失物盒
+    if (negativeId === 'NEOWS_SACRIFICE') {
+      positivePool = positivePool.filter((id) => id !== 'PHIAL_HOLSTER' && id !== 'LOST_COFFER');
+    }
     if (negativeId !== 'LARGE_CAPSULE') positivePool.push(rng.nextBool() ? 'LAVA_ROCK' : 'SMALL_CAPSULE');
     positivePool.push(rng.nextBool() ? 'NUTRITIOUS_OYSTER' : 'STONE_HUMIDIFIER');
     positivePool.push(rng.nextBool() ? 'NEOWS_TALISMAN' : 'POMANDER');
