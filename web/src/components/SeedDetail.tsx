@@ -60,6 +60,10 @@ function rewardTitle(data: VersionData | null, type: string, id: string): string
   return data?.relics.find((relic) => relic.id === id)?.title ?? id;
 }
 
+function eventTitle(data: VersionData | null, id: string): string {
+  return data?.eventCatalog.find((event) => event.id === id)?.title ?? id;
+}
+
 export function SeedDetail({ result, config, data, onClose }: SeedDetailProps) {
   const [copied, setCopied] = useState(false);
 
@@ -199,6 +203,45 @@ export function SeedDetail({ result, config, data, onClose }: SeedDetailProps) {
           {(result.act3Options ?? []).length === 0 && <li className="hint">无选项数据</li>}
         </ul>
       </details>
+
+      {(result.eventActs ?? []).length > 0 && (
+        <details className="detail__block" open>
+          <summary>特殊事件可达范围</summary>
+          <ul className="detail__list">
+            {(result.eventActs ?? []).map((act) => (
+              <li key={act.actNumber}>
+                <span className="act-block__label">
+                  第{act.actNumber}幕 · {act.actName}
+                </span>
+                <span className="hint">
+                  洗牌后前 {act.reachable.length} 个会出现，共 {act.reachable.length} 个可达
+                </span>
+                <ul>
+                  {act.reachable.map((id) => (
+                    <li key={id} className={eventTitle(data, id) !== id ? 'is-known' : undefined}>
+                      {eventTitle(data, id)}
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      {(result.shopRelicIds ?? []).length > 0 && (
+        <details className="detail__block" open>
+          <summary>第一个商店</summary>
+          <ul className="detail__list">
+            {(result.shopRelicIds ?? []).map((id, index) => (
+              <li key={`${id}-${index}`}>
+                <span className="act-block__label">第{index + 1}槽</span>
+                {id ? rewardTitle(data, 'relic', id) : <span className="hint">该稀有度池已空</span>}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
 
       <div className="detail__matched">
         <span className="detail__matched-label">命中条件</span>

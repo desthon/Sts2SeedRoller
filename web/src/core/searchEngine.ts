@@ -34,6 +34,8 @@ function toWorkerRequest(req: SearchRequest): WorkerRequest {
     neow: req.neow,
     act2: req.act2,
     act3: req.act3,
+    events: req.events,
+    shopRelics: req.shopRelics,
   };
 }
 
@@ -85,6 +87,8 @@ export function searchSeeds(
           act2Options: msg.hit.act2Options,
           act3Ancient: msg.hit.act3Ancient,
           act3Options: msg.hit.act3Options,
+          eventActs: msg.hit.eventActs,
+          shopRelicIds: msg.hit.shopRelicIds,
           matched: msg.hit.matched,
         });
         return;

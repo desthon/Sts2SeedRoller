@@ -27,6 +27,8 @@ export interface WorkerRequest {
   neow?: { relics: string[]; cards: string[]; potions: string[] };
   act2?: { ancient?: string; options: string[] };
   act3?: { ancient?: string; options: string[] };
+  events?: string[];
+  shopRelics?: string[];
 }
 
 export interface WorkerReward {
@@ -49,6 +51,10 @@ export interface WorkerResult {
   act3Ancient?: string;
   act3Options?: string[];
   neowOptions?: string[];
+  /** 各幕事件：洗牌顺序 + 可达上界 */
+  eventActs?: { actNumber: number; actName: string; reachable: string[] }[];
+  /** 第一个商店的三个遗物槽 */
+  shopRelicIds?: string[];
   matched: string[];
 }
 
@@ -104,7 +110,14 @@ function needNeow(req: WorkerRequest): boolean {
 }
 
 function needAncients(req: WorkerRequest): boolean {
-  return Boolean(req.act2?.ancient) || (req.act2?.options.length ?? 0) > 0 || Boolean(req.act3?.ancient) || (req.act3?.options.length ?? 0) > 0;
+  return (
+    Boolean(req.act2?.ancient) ||
+    (req.act2?.options.length ?? 0) > 0 ||
+    Boolean(req.act3?.ancient) ||
+    (req.act3?.options.length ?? 0) > 0 ||
+    (req.events?.length ?? 0) > 0 ||
+    (req.shopRelics?.length ?? 0) > 0
+  );
 }
 
 function checkAct(
@@ -173,13 +186,31 @@ function evaluate(
   }
 
   let acts: ActPreview[] = [];
+  let eventActs: WorkerResult['eventActs'];
+  let shopRelicIds: string[] | undefined;
   if (needAncients(req)) {
     const preview = previewRun(world, seedValue, req.character, req.players);
     acts = preview.acts;
+    eventActs = preview.eventActs.map((a) => ({
+      actNumber: a.actNumber,
+      actName: a.actName,
+      reachable: a.reachable,
+    }));
+    shopRelicIds = preview.shopRelicIds;
+
     const act2 = acts.find((act) => act.actNumber === 2);
     const act3 = acts.find((act) => act.actNumber === 3);
     if (!checkAct(act2, req.act2, matched, { ancient: '第二幕先古之民', option: '第二幕选项' })) return undefined;
     if (!checkAct(act3, req.act3, matched, { ancient: '第三幕先古之民', option: '第三幕选项' })) return undefined;
+
+    for (const eventId of req.events ?? []) {
+      if (!eventActs.some((a) => a.reachable.includes(eventId))) return undefined;
+      matched.push(`事件·${eventId}`);
+    }
+    for (const relicId of req.shopRelics ?? []) {
+      if (!shopRelicIds.includes(relicId)) return undefined;
+      matched.push(`商店·${relicId}`);
+    }
   }
 
   // 没设涅奥条件也要把第一幕算出来，详情面板要用；
@@ -228,6 +259,8 @@ function evaluate(
     act2Options: acts.find((a) => a.actNumber === 2)?.optionIds,
     act3Ancient: acts.find((a) => a.actNumber === 3)?.ancientId,
     act3Options: acts.find((a) => a.actNumber === 3)?.optionIds,
+    eventActs,
+    shopRelicIds,
     neowOptions,
     matched,
   };

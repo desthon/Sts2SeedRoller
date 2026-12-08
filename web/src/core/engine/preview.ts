@@ -27,13 +27,33 @@ export interface ActPreview {
   optionIds: string[];
 }
 
+/** 一幕里事件的实际可达范围。事件按洗牌顺序消耗，只有前 ? 节点数个会出现。 */
+export interface EventActPreview {
+  actNumber: number;
+  actName: string;
+  /** 洗牌后的事件顺序（该幕事件 + 共享事件） */
+  eventSequence: string[];
+  /** 该幕 ? 节点数，作为能遇到的事件数上界 */
+  eventLimit: number;
+  /** 保守上界：洗牌后的前 eventLimit 个 */
+  reachable: string[];
+}
+
 export interface RunPreview {
   seedValue: bigint;
   character: string;
   acts: ActPreview[];
+  eventActs: EventActPreview[];
+  /** 第一个商店的三个遗物槽（只算遗物，不算药水与卡牌） */
+  shopRelicIds: string[];
 }
 
-function shuffleBag(rng: GameRng, sequence: readonly string[], trackedOnly: boolean, rarities: Record<string, string>): void {
+function shuffleBag(
+  rng: GameRng,
+  sequence: readonly string[],
+  trackedOnly: boolean,
+  rarities: Record<string, string>,
+): Map<string, string[]> {
   const buckets = new Map<string, string[]>();
   for (const relicId of sequence) {
     const rarity = rarities[relicId] ?? 'None';
@@ -48,19 +68,27 @@ function shuffleBag(rng: GameRng, sequence: readonly string[], trackedOnly: bool
   for (const list of buckets.values()) {
     rng.shuffle(list);
   }
+  return buckets;
 }
 
 /** 预热：先洗共享袋（全部稀有度），再为每个玩家洗一次个人袋（仅 Common/Uncommon/Rare/Shop） */
-function primeRelicShuffle(rng: GameRng, world: World, character: string, playerCount: number): void {
+function primeRelicShuffle(
+  rng: GameRng,
+  world: World,
+  character: string,
+  playerCount: number,
+): Map<string, string[]> {
   const shared = [...world.relicPools.sharedSequence];
   const characterRelics = world.relicPools.characters[character] ?? [];
   const combined = [...shared, ...characterRelics];
   const { rarities } = world.relicPools;
 
   shuffleBag(rng, shared, false, rarities);
+  let playerBuckets = new Map<string, string[]>();
   for (let i = 0; i < Math.max(1, playerCount); i += 1) {
-    shuffleBag(rng, combined, true, rarities);
+    playerBuckets = shuffleBag(rng, combined, true, rarities);
   }
+  return playerBuckets;
 }
 
 /**
@@ -127,6 +155,21 @@ function assignSharedAncients(rng: GameRng, acts: ActBlueprint[], sharedAncients
   return assignments;
 }
 
+/**
+ * 该幕的 ? 节点数，对应 ActModel.GetMapPointTypes：
+ *   restCount    = mapRng.NextGaussianInt(7, 1, 6, 7)     ← 先算，要消耗掉
+ *   unknownCount = mapRng.NextGaussianInt(12, 1, 10, 14)
+ * 蜂巢与荣耀在各自 Act 子类里再减 1。
+ * 地图 RNG 是 new Rng(seed, $"act_{index + 1}_map")。
+ */
+function mapUnknownCount(runSeed: bigint, actNumber: number, actName: string): number {
+  const mapRng = new GameRng(runSeed, `act_${actNumber}_map`);
+  mapRng.nextGaussianInt(7, 1, 6, 7);
+  const unknown = mapRng.nextGaussianInt(12, 1, 10, 14);
+  const reduced = actName === 'Hive' || actName === 'Glory';
+  return Math.max(0, unknown - (reduced ? 1 : 0));
+}
+
 /** 一幕的完整 RNG 消耗顺序：事件 → 普通遭遇 → 精英 → Boss → 先古之民 */
 function consumeAct(
   act: ActBlueprint,
@@ -134,7 +177,7 @@ function consumeAct(
   world: World,
   sharedForAct: readonly string[],
   playerCount: number,
-): { ancientId: string } {
+): { ancientId: string; events: string[] } {
   const roomCount = playerCount > 1 ? Math.max(0, act.baseRooms - 1) : act.baseRooms;
 
   // 1. 事件洗牌
@@ -171,7 +214,7 @@ function consumeAct(
   // 5. 先古之民
   const available = [...act.ancientIds, ...sharedForAct];
   const ancientId = rng.nextItem(available) ?? available[0] ?? '';
-  return { ancientId };
+  return { ancientId, events };
 }
 
 type EncounterLike = { id: string; tags: string[] };
@@ -305,6 +348,35 @@ export function generateAncientOptions(ancientId: string, rng: GameRng, actIndex
  * 完整预览一个种子：返回第二、三幕的先古之民与选项。
  * seedValue 是种子的 32 位数值（由 SeedFormatter.ToUIntSeed 得到）。
  */
+/** C# RelicFactory.RollRarity：NextFloat 的固定阈值切分 */
+function rollRelicRarity(rng: GameRng): string {
+  const value = rng.nextFloat();
+  if (value < 0.5) return 'Common';
+  if (value < 0.83) return 'Uncommon';
+  return 'Rare';
+}
+
+/**
+ * 第一个商店的遗物槽。对应 MerchantInventory.CreateForNormalMerchant 的参数求值顺序：
+ *   GetDefaultRelicEntries → RollRarity ×2（前两槽），第三槽固定 Shop
+ *   然后逐个 new MerchantRelicEntry：PullFromBack 取货（不消耗 RNG）+ CalcCost（NextFloat ×1）
+ * 药水与卡牌在其后，这里不需要。
+ */
+function shopRelicSlots(seedValue: bigint, buckets: Map<string, string[]>, slotIndex = 0): string[] {
+  // PlayerRngSet：Seed = XXHash64(seed) + slotIndex，Shops = new Rng(Seed, "shops")
+  const shops = new GameRng(seedValue + BigInt(slotIndex), 'shops');
+  const rarities = [rollRelicRarity(shops), rollRelicRarity(shops), 'Shop'];
+  const picked: string[] = [];
+  for (const rarity of rarities) {
+    const bucket = buckets.get(rarity) ?? [];
+    const relic = bucket.length > 0 ? (bucket[bucket.length - 1] as string) : '';
+    if (relic) bucket.pop();
+    shops.nextDouble();   // CalcCost 里的 NextFloat(0.85f, 1.15f) 只消耗一次 NextDouble
+    picked.push(relic);
+  }
+  return picked;
+}
+
 export function previewRun(
   world: World,
   seedValue: bigint,
@@ -312,15 +384,26 @@ export function previewRun(
   playerCount = 1,
 ): RunPreview {
   const upFront = new GameRng(seedValue, 'up_front');
-  primeRelicShuffle(upFront, world, character, playerCount);
+  const playerBuckets = primeRelicShuffle(upFront, world, character, playerCount);
 
   const acts = resolveActs(world, seedValue);
   const sharedAssignments = assignSharedAncients(upFront, acts, world.sharedAncients);
 
   const results: ActPreview[] = [];
+  const eventActs: EventActPreview[] = [];
   acts.forEach((act, index) => {
     const shared = sharedAssignments.get(index) ?? [];
-    const { ancientId } = consumeAct(act, upFront, world, shared, playerCount);
+    const { ancientId, events } = consumeAct(act, upFront, world, shared, playerCount);
+
+    const eventLimit = mapUnknownCount(seedValue, act.number, act.name);
+    eventActs.push({
+      actNumber: act.number,
+      actName: act.name,
+      eventSequence: events,
+      eventLimit,
+      reachable: events.slice(0, eventLimit),
+    });
+
     if (act.number < 2) return;
 
     // 事件 Rng = Rng(RunSeed + (IsShared ? 0 : slotIndex) + hash(事件id))
@@ -334,5 +417,5 @@ export function previewRun(
     });
   });
 
-  return { seedValue, character, acts: results };
+  return { seedValue, character, acts: results, eventActs, shopRelicIds: shopRelicSlots(seedValue, playerBuckets) };
 }

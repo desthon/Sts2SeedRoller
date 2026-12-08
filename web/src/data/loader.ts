@@ -42,6 +42,8 @@ export interface ActInfo {
   name: string;
   nameZh: string;
   ancients: string[];
+  /** 该幕事件池（PascalCase id） */
+  events: string[];
 }
 
 export interface VersionData {
@@ -58,6 +60,10 @@ export interface VersionData {
   potions: CatalogItem[];
   relics: CatalogItem[];
   optionById: Record<string, AncientOption>;
+  /** 事件目录：acts.json 里的 PascalCase id → 中文名 */
+  eventCatalog: CatalogItem[];
+  /** 商店可能出现的遗物（Common/Uncommon/Rare/Shop） */
+  shopRelicCatalog: CatalogItem[];
   hasPotionData: boolean;
   /** 数据层发现的问题，直接显示在 UI 上，避免静默丢数据 */
   warnings: string[];
@@ -105,6 +111,11 @@ interface LocalizationMap {
   [key: string]: string;
 }
 
+/** acts.json 的事件 id 是 PascalCase，本地化键是 UPPER_SNAKE */
+function pascalToUpperSnake(text: string): string {
+  return text.replace(/(?<=[a-z0-9])(?=[A-Z])/g, '_').toUpperCase();
+}
+
 /** 把 `ID.title` / `ID.description` 形式的扁平本地化表还原成 id → 文本 */
 function toCatalog(map: LocalizationMap): CatalogItem[] {
   const items: CatalogItem[] = [];
@@ -134,8 +145,9 @@ interface RawNeowOptionFile {
 }
 
 interface RawActsFile {
-  acts?: { name?: string; number?: number; ancients?: string[] }[];
+  acts?: { name?: string; number?: number; ancients?: string[]; events?: string[] }[];
   sharedAncients?: string[];
+  sharedEvents?: string[];
 }
 
 function buildAncients(
@@ -211,7 +223,7 @@ export function loadVersionData(version: string): Promise<VersionData> {
   const task = (async (): Promise<VersionData> => {
     const warnings: string[] = [];
 
-    const [actsFile, optionFileRaw, optionFileZhs, neowFile, locActs, locCards, locRelics, locPotions] =
+    const [actsFile, optionFileRaw, optionFileZhs, neowFile, locActs, locCards, locRelics, locPotions, locEvents] =
       await Promise.all([
         fetchJson<RawActsFile>(dataUrl(version, 'sts2/acts.json')),
         fetchJsonOptional<RawAncientOptionFile>(dataUrl(version, 'ancients/options.json')),
@@ -221,6 +233,7 @@ export function loadVersionData(version: string): Promise<VersionData> {
         fetchJsonOptional<LocalizationMap>(dataUrl(version, 'sts2/localization/zhs/cards.json')),
         fetchJsonOptional<LocalizationMap>(dataUrl(version, 'sts2/localization/zhs/relics.json')),
         fetchJsonOptional<LocalizationMap>(dataUrl(version, 'sts2/localization/zhs/potions.json')),
+        fetchJsonOptional<LocalizationMap>(dataUrl(version, 'sts2/localization/zhs/events.json')),
       ]);
 
     // 先古之民选项：中文优先，缺失时回落英文
@@ -271,8 +284,11 @@ export function loadVersionData(version: string): Promise<VersionData> {
           name,
           nameZh: locActs?.[key] ?? name,
           ancients: (a.ancients ?? []).map((x) => x.toUpperCase()),
+          events: (a.events ?? []) as string[],
         };
       });
+
+
 
     const neow: NeowOption[] = (neowFile.options ?? [])
       .filter((o) => !!o.id)
@@ -297,6 +313,33 @@ export function loadVersionData(version: string): Promise<VersionData> {
         ? toCatalog(locCards)
         : [];
     const relics = locRelics ? toCatalog(locRelics) : [];
+
+    // 事件中文名：acts.json 用 PascalCase（WaterfallOfObviousSecrets），
+    // localization 用 UPPER_SNAKE（WATERFALL_OF_OBVIOUS_SECRETS.title）
+    const eventTitleById = new Map<string, string>();
+    for (const key of Object.keys(locEvents ?? {})) {
+      if (!key.endsWith('.title')) continue;
+      eventTitleById.set(key.slice(0, -'.title'.length), locEvents?.[key] ?? '');
+    }
+    const allEventIds = new Set<string>([...(actsFile.sharedEvents ?? []) as string[]]);
+    for (const a of actsFile.acts ?? []) {
+      for (const id of (a.events ?? []) as string[]) allEventIds.add(id);
+    }
+    const eventCatalog: CatalogItem[] = [...allEventIds]
+      .sort()
+      .map((id) => ({
+        id,
+        title: eventTitleById.get(pascalToUpperSnake(id)) ?? id,
+      }));
+
+    const relicRarity = new Map<string, string>();
+    for (const meta of (neowFile as unknown as { relicMetadata?: { id: string; rarity?: string }[] }).relicMetadata ?? []) {
+      if (meta?.id) relicRarity.set(meta.id, meta.rarity ?? '');
+    }
+    const shopRarities = new Set(['Common', 'Uncommon', 'Rare', 'Shop']);
+    const shopRelicCatalog: CatalogItem[] = relics
+      .filter((relic) => shopRarities.has(relicRarity.get(relic.id) ?? ''))
+      .map((relic) => ({ id: relic.id, title: relic.title }));
     const potions = neowRaw.potions?.length
       ? neowRaw.potions.map((p) => ({ id: p.id, title: p.name }))
       : locPotions
@@ -320,6 +363,8 @@ export function loadVersionData(version: string): Promise<VersionData> {
       cards,
       potions,
       relics,
+      eventCatalog,
+      shopRelicCatalog,
       optionById,
       hasPotionData,
       warnings,

@@ -29,6 +29,10 @@ export interface SearchRequest {
   neow?: { relics: string[]; cards: string[]; potions: string[] };
   act2?: { ancient?: string; options: string[] };
   act3?: { ancient?: string; options: string[] };
+  /** 要求这些事件在该幕的可达范围内（洗牌后前 ? 节点数个） */
+  events?: string[];
+  /** 要求第一个商店的三个遗物槽里出现这些遗物 */
+  shopRelics?: string[];
 }
 
 /** 涅奥某个选项实际给出的东西 */
@@ -57,6 +61,10 @@ export interface SeedResult {
   act2Options?: string[];
   act3Ancient?: string;
   act3Options?: string[];
+  /** 各幕事件：可达上界（洗牌后前 ? 节点数个） */
+  eventActs?: { actNumber: number; actName: string; reachable: string[] }[];
+  /** 第一个商店的三个遗物槽 */
+  shopRelicIds?: string[];
   matched: string[];
 }
 

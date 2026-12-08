@@ -81,7 +81,7 @@ function toEncounter(id: string, meta: EncounterMeta): Encounter {
   };
 }
 
-function buildWorld(version: string, raw: RawActsFile): World {
+export function buildWorld(version: string, raw: RawActsFile): World {
   const acts: ActBlueprint[] = raw.acts.map((act) => {
     const ordered = act.encounters.map((id) => {
       const meta = raw.encounters[id];

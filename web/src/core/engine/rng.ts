@@ -196,6 +196,15 @@ export class MegaRandom {
 /* Rng：带 counter 的封装                                              */
 /* ------------------------------------------------------------------ */
 
+/** C# Math.Round 的默认行为：中点取偶数 */
+function roundHalfEven(x: number): number {
+  const floor = Math.floor(x);
+  const diff = x - floor;
+  if (diff > 0.5) return floor + 1;
+  if (diff < 0.5) return floor;
+  return floor % 2 === 0 ? floor : floor + 1;
+}
+
 export class GameRng {
   /** 派生后的实际种子（含 salt 偏移） */
   readonly seed: bigint;
@@ -249,6 +258,22 @@ export class GameRng {
   nextFloat(max = 1): number {
     this.counter += 1;
     return Math.fround(this.random.nextDouble() * max);
+  }
+
+  /**
+   * C# Rng.NextGaussianInt：Box-Muller 加拒绝采样。
+   * 注意 C# Math.Round 是银行家舍入（四舍六入五成双），JS 的 Math.round 是 0.5 向上，
+   * 两者在 .5 处结果不同，必须自己实现。
+   */
+  nextGaussianInt(mean: number, stdDev: number, min: number, max: number): number {
+    let value: number;
+    do {
+      const a = 1 - this.nextDouble();
+      const b = 1 - this.nextDouble();
+      const normal = Math.sqrt(-2 * Math.log(a)) * Math.sin(Math.PI * 2 * b);
+      value = roundHalfEven(mean + stdDev * normal);
+    } while (value < min || value > max);
+    return value;
   }
 
   nextItem<T>(items: readonly T[]): T | undefined {

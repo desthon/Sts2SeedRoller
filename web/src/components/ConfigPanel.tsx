@@ -289,6 +289,28 @@ export function ConfigPanel({
         disabled={!data}
       />
 
+      <GroupCard title="特殊事件" badge={filter.events.length} defaultOpen={false}>
+        <MultiSelect
+          label="要求出现的事件"
+          items={(data?.eventCatalog ?? []).map((event) => ({ id: event.id, title: event.title }))}
+          selected={filter.events}
+          onChange={(ids) => onFilterChange({ events: ids })}
+          emptyHint="该版本未提取事件数据"
+          searchPlaceholder="搜索事件名…"
+        />
+      </GroupCard>
+
+      <GroupCard title="第一个商店" badge={filter.shopRelics.length} defaultOpen={false}>
+        <MultiSelect
+          label="遗物（只算第一个商店的三个槽）"
+          items={(data?.shopRelicCatalog ?? []).map((relic) => ({ id: relic.id, title: relic.title }))}
+          selected={filter.shopRelics}
+          onChange={(ids) => onFilterChange({ shopRelics: ids })}
+          emptyHint="该版本未提取商店遗物数据"
+          searchPlaceholder="搜索遗物名…"
+        />
+      </GroupCard>
+
       <div className="start-bar">
         <button
           type="button"

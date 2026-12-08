@@ -20,6 +20,10 @@ export interface FilterState {
   act2Options: string[];
   act3Ancient: string | null;
   act3Options: string[];
+  /** 要求出现的事件（PascalCase id） */
+  events: string[];
+  /** 要求第一个商店三个遗物槽里出现的遗物 */
+  shopRelics: string[];
 }
 
 export const DEFAULT_RUN_CONFIG: RunConfig = {
@@ -39,6 +43,8 @@ export const EMPTY_FILTER: FilterState = {
   act2Options: [],
   act3Ancient: null,
   act3Options: [],
+  events: [],
+  shopRelics: [],
 };
 
 /** 已选条件条数，用于按钮禁用与"至少选择一个条件"提示 */
@@ -50,7 +56,9 @@ export function countCriteria(filter: FilterState): number {
     (filter.act2Ancient ? 1 : 0) +
     filter.act2Options.length +
     (filter.act3Ancient ? 1 : 0) +
-    filter.act3Options.length
+    filter.act3Options.length +
+    filter.events.length +
+    filter.shopRelics.length
   );
 }
 
@@ -68,6 +76,8 @@ export function pruneFilter(filter: FilterState, data: VersionData): FilterState
   const act3 = data.act3Ancients.find((a) => a.id === filter.act3Ancient);
   const act2OptionIds = new Set((act2?.options ?? []).map((o) => o.id));
   const act3OptionIds = new Set((act3?.options ?? []).map((o) => o.id));
+  const eventIds = new Set(data.eventCatalog.map((e) => e.id));
+  const shopRelicIds = new Set(data.shopRelicCatalog.map((r) => r.id));
 
   return {
     neowRelics: filter.neowRelics.filter((id) => relicIds.has(id)),
@@ -77,6 +87,8 @@ export function pruneFilter(filter: FilterState, data: VersionData): FilterState
     act2Options: filter.act2Options.filter((id) => act2OptionIds.has(id)),
     act3Ancient: act3 ? filter.act3Ancient : null,
     act3Options: filter.act3Options.filter((id) => act3OptionIds.has(id)),
+    events: filter.events.filter((id) => eventIds.has(id)),
+    shopRelics: filter.shopRelics.filter((id) => shopRelicIds.has(id)),
   };
 }
 
@@ -119,6 +131,9 @@ export function toSearchRequest(
       ...(filter.act3Ancient ? { ancient: filter.act3Ancient } : {}),
     };
   }
+
+  if (filter.events.length) request.events = filter.events;
+  if (filter.shopRelics.length) request.shopRelics = filter.shopRelics;
 
   return request;
 }
