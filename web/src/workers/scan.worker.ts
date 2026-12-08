@@ -142,7 +142,7 @@ function checkAct(
   return true;
 }
 
-function evaluate(
+export function evaluate(
   world: World,
   neowData: NeowDataset | undefined,
   req: WorkerRequest,
@@ -188,7 +188,13 @@ function evaluate(
   let acts: ActPreview[] = [];
   let eventActs: WorkerResult['eventActs'];
   let shopRelicIds: string[] | undefined;
-  if (needAncients(req)) {
+  let previewed = false;
+
+  // 完整预览按需计算：筛选条件要它就跑一次，命中后详情面板也要它。
+  // 只设涅奥条件时曾经跳过这里，导致命中结果里第二、三幕先古之民是空的。
+  const ensurePreview = () => {
+    if (previewed) return;
+    previewed = true;
     const preview = previewRun(world, seedValue, req.character, req.players);
     acts = preview.acts;
     eventActs = preview.eventActs.map((a) => ({
@@ -197,6 +203,10 @@ function evaluate(
       reachable: a.reachable,
     }));
     shopRelicIds = preview.shopRelicIds;
+  };
+
+  if (needAncients(req)) {
+    ensurePreview();
 
     const act2 = acts.find((act) => act.actNumber === 2);
     const act3 = acts.find((act) => act.actNumber === 3);
@@ -204,14 +214,17 @@ function evaluate(
     if (!checkAct(act3, req.act3, matched, { ancient: '第三幕先古之民', option: '第三幕选项' })) return undefined;
 
     for (const eventId of req.events ?? []) {
-      if (!eventActs.some((a) => a.reachable.includes(eventId))) return undefined;
+      if (!(eventActs ?? []).some((a) => a.reachable.includes(eventId))) return undefined;
       matched.push(`事件·${eventId}`);
     }
     for (const relicId of req.shopRelics ?? []) {
-      if (!shopRelicIds.includes(relicId)) return undefined;
+      if (!(shopRelicIds ?? []).includes(relicId)) return undefined;
       matched.push(`商店·${relicId}`);
     }
   }
+
+  // 命中后把三幕全算出来，详情面板要用；未命中的种子不会走到这里
+  ensurePreview();
 
   // 没设涅奥条件也要把第一幕算出来，详情面板要用；
   // 只在命中后补算，热路径上不增加开销
